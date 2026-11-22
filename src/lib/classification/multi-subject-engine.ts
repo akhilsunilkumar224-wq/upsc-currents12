@@ -1,6 +1,7 @@
 // Advanced Multi-Subject Recognition, Correlation & Dynamic 9-Point Study Generation Engine
 import { SubjectType, GSPaperType, StageType, SubjectCorrelation, PrelimsNotes, AnswerFramework, EssayAngle, QuickRevisionRecap } from '../types';
-import { getClassifierConfig } from './settings';
+import { getClassifierConfig, saveClassifierConfig } from './settings';
+import { listAvailableGeminiModels } from './gemini-classifier';
 
 export interface MultiSubjectAnalysisResult {
   isUPSCRelevant: boolean;
@@ -168,7 +169,8 @@ async function analyzeWithGeminiMultiSubject(
   apiKey: string,
   modelName: string
 ): Promise<MultiSubjectAnalysisResult | null> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey.trim()}`;
+  let activeModel = modelName.replace(/^models\//, '');
+  const cleanKey = apiKey.trim();
 
   const userPrompt = `
 News Headline: ${title}
@@ -179,9 +181,10 @@ ${excerpt}
 Analyze this article, identify all correlated UPSC subjects, and generate the complete 9-point study breakdown in strict JSON format.
 `;
 
-  try {
+  const makeApiCall = async (model: string, apiVersion: string = 'v1beta') => {
+    const url = `https://generativelanguage.googleapis.com/${apiVersion}/models/${model}:generateContent?key=${cleanKey}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 22000);
 
     const response = await fetch(url, {
       method: 'POST',
@@ -198,6 +201,31 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
     });
 
     clearTimeout(timeout);
+    return response;
+  };
+
+  try {
+    let response = await makeApiCall(activeModel, 'v1beta');
+
+    // If 404 model not found, auto-discover active models for this key
+    if (response.status === 404 || !response.ok) {
+      const available = await listAvailableGeminiModels(cleanKey);
+      if (available.length > 0) {
+        const preferred = available.find(m => m.includes('2.0-flash'))
+          || available.find(m => m.includes('2.5-flash'))
+          || available.find(m => m.includes('1.5-flash'))
+          || available.find(m => m.includes('flash'))
+          || available[0];
+        if (preferred && preferred !== activeModel) {
+          activeModel = preferred;
+          saveClassifierConfig({ modelName: activeModel });
+          response = await makeApiCall(activeModel, 'v1beta');
+          if (!response.ok) {
+            response = await makeApiCall(activeModel, 'v1');
+          }
+        }
+      }
+    }
 
     if (!response.ok) {
       console.error(`Gemini multi-subject error HTTP ${response.status}:`, await response.text());

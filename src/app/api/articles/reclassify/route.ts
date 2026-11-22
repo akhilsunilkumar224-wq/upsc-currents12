@@ -32,18 +32,22 @@ export async function POST(request: NextRequest) {
     // If an API key is supplied in the request body, test and save it first
     if (body.geminiApiKey !== undefined) {
       const trimmedKey = body.geminiApiKey.trim();
+      let activeModel = body.modelName || 'gemini-2.0-flash';
       if (trimmedKey.length > 0) {
-        const testResult = await testGeminiApiKey(trimmedKey, body.modelName || 'gemini-1.5-flash');
+        const testResult = await testGeminiApiKey(trimmedKey, activeModel);
         if (!testResult.valid) {
           return NextResponse.json(
             { success: false, error: `Invalid Gemini API Key: ${testResult.message}` },
             { status: 400 }
           );
         }
+        if (testResult.suggestedModel) {
+          activeModel = testResult.suggestedModel;
+        }
       }
       saveClassifierConfig({
         geminiApiKey: trimmedKey,
-        modelName: body.modelName || 'gemini-1.5-flash',
+        modelName: activeModel,
         provider: trimmedKey ? 'gemini' : 'academic-rubric'
       });
     }
@@ -68,8 +72,18 @@ export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
     if (body.testKeyOnly && body.geminiApiKey) {
-      const test = await testGeminiApiKey(body.geminiApiKey, body.modelName || 'gemini-1.5-flash');
-      return NextResponse.json({ success: test.valid, message: test.message });
+      const test = await testGeminiApiKey(body.geminiApiKey, body.modelName || 'gemini-2.0-flash');
+      if (test.valid && test.suggestedModel) {
+        saveClassifierConfig({
+          modelName: test.suggestedModel
+        });
+      }
+      return NextResponse.json({
+        success: test.valid,
+        message: test.message,
+        suggestedModel: test.suggestedModel,
+        availableModels: test.availableModels
+      });
     }
 
     saveClassifierConfig(body);

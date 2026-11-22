@@ -170,26 +170,137 @@ Please classify this article according to the official UPSC CSE syllabus rules p
 }
 
 /**
- * Validates whether a Gemini API key works by making a tiny test prompt
+ * Discovers available models from the Gemini API for this specific API key
  */
-export async function testGeminiApiKey(apiKey: string, modelName: string = 'gemini-1.5-flash'): Promise<{ valid: boolean; message: string }> {
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey.trim()}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: 'Test connection. Respond with word OK.' }] }]
-      })
-    });
+export async function listAvailableGeminiModels(apiKey: string): Promise<string[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) return [];
 
-    if (res.ok) {
-      return { valid: true, message: `Successfully connected to ${modelName} via Gemini API!` };
-    } else {
-      const err = await res.json().catch(() => ({}));
-      return { valid: false, message: err?.error?.message || `HTTP ${res.status}: Authentication failed.` };
-    }
-  } catch (err: any) {
-    return { valid: false, message: err.message || 'Network error reaching Gemini API endpoint.' };
+  const endpoints = [
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${cleanKey}`,
+    `https://generativelanguage.googleapis.com/v1/models?key=${cleanKey}`
+  ];
+
+  for (const ep of endpoints) {
+    try {
+      const res = await fetch(ep);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data?.models)) {
+        const models = data.models
+          .filter((m: any) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+          .map((m: any) => m.name.replace(/^models\//, ''));
+        if (models.length > 0) return models;
+      }
+    } catch {}
   }
+
+  return [];
+}
+
+/**
+ * Validates whether a Gemini API key works by making a tiny test prompt.
+ * Automatically checks ListModels to discover and select active supported models.
+ */
+export async function testGeminiApiKey(
+  apiKey: string,
+  modelName: string = 'gemini-2.0-flash'
+): Promise<{
+  valid: boolean;
+  message: string;
+  suggestedModel?: string;
+  availableModels?: string[];
+}> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    return { valid: false, message: 'Please provide a valid Gemini API Key.' };
+  }
+
+  // 1. Try listing models first to verify key validity and discover supported models
+  const availableModels = await listAvailableGeminiModels(cleanKey);
+
+  // Determine which model to test
+  let targetModel = modelName.replace(/^models\//, '');
+
+  if (availableModels.length > 0) {
+    // If the requested model is not in the account's enabled models, pick the best one
+    if (!availableModels.includes(targetModel)) {
+      const preferred = availableModels.find(m => m.includes('2.0-flash'))
+        || availableModels.find(m => m.includes('2.5-flash'))
+        || availableModels.find(m => m.includes('1.5-flash'))
+        || availableModels.find(m => m.includes('flash'))
+        || availableModels.find(m => m.includes('pro'))
+        || availableModels[0];
+      if (preferred) {
+        targetModel = preferred;
+      }
+    }
+  }
+
+  // 2. Test generateContent with targetModel across v1beta and v1
+  const endpoints = [
+    `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${cleanKey}`,
+    `https://generativelanguage.googleapis.com/v1/models/${targetModel}:generateContent?key=${cleanKey}`
+  ];
+
+  let lastErrorMsg = '';
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: 'Respond with OK.' }] }]
+        })
+      });
+
+      if (res.ok) {
+        const isSwapped = targetModel !== modelName.replace(/^models\//, '');
+        const message = isSwapped
+          ? `Successfully connected! "${modelName}" was not in your account's enabled models, so we auto-selected "${targetModel}".`
+          : `Successfully connected to ${targetModel} via Gemini API!`;
+
+        return {
+          valid: true,
+          message,
+          suggestedModel: targetModel,
+          availableModels: availableModels.length > 0 ? availableModels : [targetModel]
+        };
+      } else {
+        const err = await res.json().catch(() => ({}));
+        lastErrorMsg = err?.error?.message || `HTTP ${res.status}`;
+      }
+    } catch (err: any) {
+      lastErrorMsg = err.message || 'Network error reaching Gemini endpoint';
+    }
+  }
+
+  // If specified model failed but other models were discovered, try testing the first discovered model
+  if (availableModels.length > 0) {
+    for (const altModel of availableModels) {
+      if (altModel === targetModel) continue;
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${altModel}:generateContent?key=${cleanKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: 'Respond with OK.' }] }] })
+        });
+        if (res.ok) {
+          return {
+            valid: true,
+            message: `Connected! "${modelName}" was not active, so we auto-selected "${altModel}".`,
+            suggestedModel: altModel,
+            availableModels
+          };
+        }
+      } catch {}
+    }
+  }
+
+  return {
+    valid: false,
+    message: lastErrorMsg || 'Failed to authenticate with Gemini API. Check your key in Google AI Studio.',
+    availableModels
+  };
 }

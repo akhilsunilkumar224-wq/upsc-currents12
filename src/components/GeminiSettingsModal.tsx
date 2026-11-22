@@ -14,7 +14,8 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
 }) => {
   const [apiKey, setApiKey] = useState('');
   const [hasExistingKey, setHasExistingKey] = useState(false);
-  const [modelName, setModelName] = useState('gemini-1.5-flash');
+  const [modelName, setModelName] = useState('gemini-2.0-flash');
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [activeProvider, setActiveProvider] = useState<'gemini' | 'academic-rubric'>('academic-rubric');
   
   const [isTesting, setIsTesting] = useState(false);
@@ -31,7 +32,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
         const data = await res.json();
         if (data.success && data.config) {
           setHasExistingKey(data.config.hasGeminiKey);
-          setModelName(data.config.modelName || 'gemini-1.5-flash');
+          setModelName(data.config.modelName || 'gemini-2.0-flash');
           setActiveProvider(data.config.provider || (data.config.hasGeminiKey ? 'gemini' : 'academic-rubric'));
         }
       } catch (err) {
@@ -61,6 +62,16 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
       const data = await res.json();
       if (data.success) {
         setTestResult({ success: true, message: data.message || 'Gemini API connection verified successfully!' });
+        if (data.suggestedModel) {
+          setModelName(data.suggestedModel);
+        }
+        if (Array.isArray(data.availableModels) && data.availableModels.length > 0) {
+          setAvailableModels(data.availableModels);
+        }
+        if (apiKey.trim()) {
+          setHasExistingKey(true);
+          setActiveProvider('gemini');
+        }
       } else {
         setTestResult({ success: false, message: data.message || 'API connection failed. Check your key.' });
       }
@@ -223,11 +234,20 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
                 <select
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
-                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-teal-700"
+                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-teal-700 font-medium"
                 >
-                  <option value="gemini-1.5-flash">Gemini 1.5 Flash (Fast, High Accuracy)</option>
-                  <option value="gemini-2.0-flash">Gemini 2.0 Flash (Next-Gen Reasoning)</option>
-                  <option value="gemini-1.5-pro">Gemini 1.5 Pro (Deep Multi-Step Reasoning)</option>
+                  <option value="gemini-2.0-flash">Gemini 2.0 Flash (Recommended)</option>
+                  <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                  <option value="gemini-1.5-flash-latest">Gemini 1.5 Flash Latest</option>
+                  <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                  <option value="gemini-2.0-flash-exp">Gemini 2.0 Flash Experimental</option>
+                  <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+                  {availableModels.filter(m => ![
+                    'gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-1.5-flash-latest',
+                    'gemini-1.5-flash', 'gemini-2.0-flash-exp', 'gemini-1.5-pro'
+                  ].includes(m)).map(m => (
+                    <option key={m} value={m}>{m} (Active on your API Key)</option>
+                  ))}
                 </select>
               </div>
 

@@ -28,7 +28,7 @@ export function getClassifierConfig(): ClassifierConfig {
   const envKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.AI_API_KEY;
   const apiKey = storedKey || envKey || '';
 
-  const modelName = getSetting('gemini_model_name') || process.env.AI_MODEL_NAME || 'gemini-1.5-flash';
+  const modelName = getSetting('gemini_model_name') || process.env.AI_MODEL_NAME || 'gemini-2.0-flash';
   const provider = (getSetting('ai_provider') as any) || (apiKey ? 'gemini' : 'academic-rubric');
   const autoClassifyNew = getSetting('auto_classify_new') !== 'false';
 
