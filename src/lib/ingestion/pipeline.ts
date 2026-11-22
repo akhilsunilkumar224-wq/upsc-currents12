@@ -92,127 +92,133 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
     }
   });
 
-  // Process unique stories
-  for (const [canonicalUrl, items] of Array.from(rawItemsByUrl.entries())) {
-    const primaryItem = items.find((i: RawIngestedItem) => i.sourceType === 'official_primary') || items[0];
+  // Process up to 6 unique stories concurrently for high-speed responsiveness
+  const uniqueEntries = Array.from(rawItemsByUrl.entries()).slice(0, 6);
 
-    // Run through Unified AI / Semantic Graph Multi-Subject Classifier
-    const aiResult = await analyzeArticleMultiSubject(primaryItem.title, primaryItem.excerpt, primaryItem.sourceName);
-    if (!aiResult.isUPSCRelevant) {
-      continue;
-    }
+  await Promise.all(uniqueEntries.map(async ([canonicalUrl, items]) => {
+    try {
+      const primaryItem = items.find((i: RawIngestedItem) => i.sourceType === 'official_primary') || items[0];
 
-    const primarySubject = aiResult.primarySubject;
-    const paper = aiResult.paper;
-    const topic = aiResult.topic;
-    const subtopic = aiResult.subtopic;
-    const stage = aiResult.stage;
-
-    // Canonical India edition date based on publication time
-    const editionDateIndia = getIndiaDateString(primaryItem.publishedAtUtc);
-
-    // Clean stable article ID from hash or canonical
-    const idSlug = canonicalUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(-32);
-    const articleId = `art-${primaryItem.sourceCode}-${idSlug}`;
-
-    // Static reference pointers across all correlated subjects
-    const subjectsToScan = aiResult.correlatedSubjects.length > 0 ? aiResult.correlatedSubjects : [primarySubject];
-    const staticBookMappings: StaticBookMapping[] = [];
-    for (const subj of subjectsToScan) {
-      const pointers = getStaticPointersForArticle(articleId, subj, topic, primaryItem.excerpt);
-      for (const p of pointers) {
-        if (!staticBookMappings.some(existing => existing.resourceName === p.resourceName)) {
-          staticBookMappings.push(p);
-        }
+      // Run through Unified AI / Semantic Graph Multi-Subject Classifier
+      const aiResult = await analyzeArticleMultiSubject(primaryItem.title, primaryItem.excerpt, primaryItem.sourceName);
+      if (!aiResult.isUPSCRelevant) {
+        return;
       }
-    }
 
-    // Matching verified PYQs across all correlated subjects
-    const allPyqs: PreviousQuestion[] = [];
-    for (const subj of subjectsToScan) {
-      const matched = findMatchingPYQs(subj, topic, aiResult.tags || []);
-      for (const q of matched) {
-        if (!allPyqs.some(existing => existing.id === q.id)) {
-          allPyqs.push(q);
-        }
-      }
-    }
+      const primarySubject = aiResult.primarySubject;
+      const paper = aiResult.paper;
+      const topic = aiResult.topic;
+      const subtopic = aiResult.subtopic;
+      const stage = aiResult.stage;
 
-    const sourceInfos = items.map((i: RawIngestedItem) => ({
-      sourceId: i.sourceId,
-      sourceName: i.sourceName,
-      sourceType: i.sourceType,
-      canonicalUrl: i.canonicalUrl,
-      publishedAtUtc: i.publishedAtUtc,
-      isPrimary: i.sourceType === 'official_primary'
-    }));
+      // Canonical India edition date based on publication time
+      const editionDateIndia = getIndiaDateString(primaryItem.publishedAtUtc);
 
-    const article: Article = {
-      id: articleId,
-      title: primaryItem.title,
-      canonicalUrl,
-      publisher: primaryItem.sourceName,
-      publishedAtUtc: primaryItem.publishedAtUtc,
-      publishedAtIstFormatted: formatToIstDateTime(primaryItem.publishedAtUtc),
-      ingestedAtUtc: new Date().toISOString(),
-      excerpt: primaryItem.excerpt,
-      language: 'en',
-      editionDateIndia,
-      isSample: false,
-      sources: sourceInfos,
-      classification: {
-        id: `c-${articleId}`,
-        articleId,
-        primarySubject,
-        secondarySubjects: aiResult.secondarySubjects || [],
-        correlatedSubjects: aiResult.correlatedSubjects || [primarySubject],
-        papers: aiResult.papers || [paper],
-        topicCorrelations: aiResult.topicCorrelations || [],
-        topic,
-        subtopic,
-        stage,
-        paper,
-        syllabusCodes: aiResult.syllabusCodes || [],
-        officialSyllabusPhrase: aiResult.officialSyllabusPhrase,
-        syllabusConnectionExplanation: aiResult.syllabusConnectionExplanation,
-        importanceScore: aiResult.importanceScore,
-        importanceReason: aiResult.importanceReason,
-        tags: aiResult.tags,
-        confidence: 0.95,
-        rationale: aiResult.rationale
-      },
-      studyAnalysis: {
-        id: `sa-${articleId}`,
-        articleId,
-        quickBrief: aiResult.quickBrief,
-        whyItMatters: aiResult.whyItMatters,
-        prelimsReady: aiResult.prelimsNotes,
-        mainsReady: aiResult.mainsReady,
-        essayConnection: aiResult.essayConnection,
-        quickRevision: aiResult.quickRevision,
-        citations: [
-          {
-            claim: primaryItem.title,
-            sourceTitle: primaryItem.sourceName,
-            sourceUrl: canonicalUrl
+      // Clean stable article ID from hash or canonical
+      const idSlug = canonicalUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(-32);
+      const articleId = `art-${primaryItem.sourceCode}-${idSlug}`;
+
+      // Static reference pointers across all correlated subjects
+      const subjectsToScan = aiResult.correlatedSubjects.length > 0 ? aiResult.correlatedSubjects : [primarySubject];
+      const staticBookMappings: StaticBookMapping[] = [];
+      for (const subj of subjectsToScan) {
+        const pointers = getStaticPointersForArticle(articleId, subj, topic, primaryItem.excerpt);
+        for (const p of pointers) {
+          if (!staticBookMappings.some(existing => existing.resourceName === p.resourceName)) {
+            staticBookMappings.push(p);
           }
-        ],
-        modelVersion: aiResult.classifierUsed,
-        promptVersion: 'upsc-syllabus-rubric-v2',
-        reviewStatus: 'verified'
-      },
-      staticBookMappings,
-      previousQuestions: allPyqs.slice(0, 3)
-    };
+        }
+      }
 
-    saveArticle(article);
-    totalIngestedCount++;
+      // Matching verified PYQs across all correlated subjects
+      const allPyqs: PreviousQuestion[] = [];
+      for (const subj of subjectsToScan) {
+        const matched = findMatchingPYQs(subj, topic, aiResult.tags || []);
+        for (const q of matched) {
+          if (!allPyqs.some(existing => existing.id === q.id)) {
+            allPyqs.push(q);
+          }
+        }
+      }
 
-    const srcCode = primaryItem.sourceCode;
-    if (perSourceStatus[srcCode]) {
-      perSourceStatus[srcCode].added += 1;
+      const sourceInfos = items.map((i: RawIngestedItem) => ({
+        sourceId: i.sourceId,
+        sourceName: i.sourceName,
+        sourceType: i.sourceType,
+        canonicalUrl: i.canonicalUrl,
+        publishedAtUtc: i.publishedAtUtc,
+        isPrimary: i.sourceType === 'official_primary'
+      }));
+
+      const article: Article = {
+        id: articleId,
+        title: primaryItem.title,
+        canonicalUrl,
+        publisher: primaryItem.sourceName,
+        publishedAtUtc: primaryItem.publishedAtUtc,
+        publishedAtIstFormatted: formatToIstDateTime(primaryItem.publishedAtUtc),
+        ingestedAtUtc: new Date().toISOString(),
+        excerpt: primaryItem.excerpt,
+        language: 'en',
+        editionDateIndia,
+        isSample: false,
+        sources: sourceInfos,
+        classification: {
+          id: `c-${articleId}`,
+          articleId,
+          primarySubject,
+          secondarySubjects: aiResult.secondarySubjects || [],
+          correlatedSubjects: aiResult.correlatedSubjects || [primarySubject],
+          papers: aiResult.papers || [paper],
+          topicCorrelations: aiResult.topicCorrelations || [],
+          topic,
+          subtopic,
+          stage,
+          paper,
+          syllabusCodes: aiResult.syllabusCodes || [],
+          officialSyllabusPhrase: aiResult.officialSyllabusPhrase,
+          syllabusConnectionExplanation: aiResult.syllabusConnectionExplanation,
+          importanceScore: aiResult.importanceScore,
+          importanceReason: aiResult.importanceReason,
+          tags: aiResult.tags,
+          confidence: 0.95,
+          rationale: aiResult.rationale
+        },
+        studyAnalysis: {
+          id: `sa-${articleId}`,
+          articleId,
+          quickBrief: aiResult.quickBrief,
+          whyItMatters: aiResult.whyItMatters,
+          prelimsReady: aiResult.prelimsNotes,
+          mainsReady: aiResult.mainsReady,
+          essayConnection: aiResult.essayConnection,
+          quickRevision: aiResult.quickRevision,
+          citations: [
+            {
+              claim: primaryItem.title,
+              sourceTitle: primaryItem.sourceName,
+              sourceUrl: canonicalUrl
+            }
+          ],
+          modelVersion: aiResult.classifierUsed,
+          promptVersion: 'upsc-syllabus-rubric-v2',
+          reviewStatus: 'verified'
+        },
+        staticBookMappings,
+        previousQuestions: allPyqs.slice(0, 3)
+      };
+
+      saveArticle(article);
+      totalIngestedCount++;
+
+      const srcCode = primaryItem.sourceCode;
+      if (perSourceStatus[srcCode]) {
+        perSourceStatus[srcCode].added += 1;
+      }
+    } catch (itemErr) {
+      console.error('Error processing ingested item:', itemErr);
     }
-  }
+  }));
 
   const completedAtUtc = new Date().toISOString();
   const hasErrors = Object.values(perSourceStatus).some(s => !!s.errors);

@@ -20,26 +20,31 @@ import {
   Flag,
   Copy,
   Check,
-  Network
+  Network,
+  MessageSquare
 } from 'lucide-react';
 import { Article } from '@/lib/types';
 import { ReportIssueModal } from './ReportIssueModal';
 import { getSubjectBadgeStyle } from './ArticleCard';
+import { ArticleChatDrawer } from './ArticleChatDrawer';
 
 interface ArticleDetailModalProps {
   article: Article | null;
   onClose: () => void;
   onToggleBookmark: (articleId: string) => void;
+  onOpenSettings?: () => void;
 }
 
 export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
   article,
   onClose,
-  onToggleBookmark
+  onToggleBookmark,
+  onOpenSettings
 }) => {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeTabSection, setActiveTabSection] = useState<'all' | 'prelims' | 'mains' | 'pyqs'>('all');
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   if (!article) return null;
 
@@ -69,7 +74,7 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-navy-950/60 backdrop-blur-xs flex justify-center p-2 sm:p-4 md:p-6 animate-fadeIn">
-      <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-paper-300 flex flex-col max-h-[92vh] overflow-hidden my-auto">
+      <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-paper-300 flex flex-col max-h-[92vh] overflow-hidden my-auto relative">
         
         {/* Sticky Header with Controls */}
         <div className="p-4 sm:p-6 border-b border-paper-200 bg-paper-50/80 backdrop-blur-md flex items-start justify-between gap-4 sticky top-0 z-20">
@@ -123,6 +128,22 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
 
           {/* Action Buttons */}
           <div className="flex items-center space-x-1.5 shrink-0">
+            <button
+              onClick={() => setIsChatOpen(!isChatOpen)}
+              className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer shadow-2xs ${
+                isChatOpen
+                  ? 'bg-gradient-to-r from-teal-700 to-indigo-700 text-white border-transparent'
+                  : 'bg-white hover:bg-teal-50 border-teal-200 text-teal-800'
+              }`}
+              title="Chat with AI Mentor on this article"
+            >
+              <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-tr from-teal-400 to-purple-500 animate-wiggle shrink-0 flex items-center justify-center text-white">
+                <Sparkles className="w-2.5 h-2.5" />
+              </div>
+              <span className="hidden sm:inline">Chat with Article</span>
+              <span className="sm:hidden">Chat</span>
+            </button>
+
             <button
               onClick={() => onToggleBookmark(article.id)}
               className={`p-2 rounded-lg border transition cursor-pointer ${
@@ -707,6 +728,57 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
             Close Breakdown
           </button>
         </div>
+
+        {/* Floating Animated Gemini AI Blob with Pointer Arrow */}
+        {!isChatOpen && (
+          <div className="absolute bottom-16 right-5 z-30 flex flex-col items-end pointer-events-auto select-none animate-fadeIn">
+            {/* Arrow and Callout pointing to the blob */}
+            <div className="flex items-center space-x-1.5 mb-2 bg-navy-950 text-white px-3 py-1.5 rounded-full shadow-xl border border-teal-400/50 backdrop-blur-md animate-floatBob">
+              <span className="text-xs font-bold tracking-wide flex items-center space-x-1.5">
+                <span className="w-2 h-2 rounded-full bg-teal-400 animate-ping" />
+                <span>Chat with the article</span>
+              </span>
+              <svg
+                className="w-4 h-4 text-teal-300 animate-bounceArrow"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+              </svg>
+            </div>
+
+            {/* Wiggling & Morphing Gemini AI Blob */}
+            <button
+              type="button"
+              onClick={() => setIsChatOpen(true)}
+              className="relative group p-1 focus:outline-none cursor-pointer"
+              title="Chat with UPSC AI Mentor on this article"
+              aria-label="Chat with the article"
+            >
+              {/* Pulsing ambient glow */}
+              <div className="absolute inset-0 rounded-full bg-teal-400/40 blur-md group-hover:blur-lg transition-all animate-pulseGlow" />
+
+              {/* Organic Animated Blob */}
+              <div className="relative w-14 h-14 bg-gradient-to-tr from-teal-500 via-indigo-600 to-purple-600 shadow-xl flex items-center justify-center text-white animate-wiggle animate-morphBlob group-hover:scale-110 active:scale-95 transition-transform duration-200">
+                <Sparkles className="w-7 h-7 drop-shadow-md animate-pulse" />
+              </div>
+
+              {/* Pill badge */}
+              <span className="absolute -top-1 -right-1 bg-amber-400 text-navy-950 text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs border border-white">
+                AI
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Sliding In-Article AI Chat Drawer */}
+        <ArticleChatDrawer
+          article={article}
+          isOpen={isChatOpen}
+          onClose={() => setIsChatOpen(false)}
+          onOpenSettings={onOpenSettings}
+        />
 
       </div>
 

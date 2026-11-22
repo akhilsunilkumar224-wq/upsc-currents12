@@ -71,8 +71,13 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    if (body.testKeyOnly && body.geminiApiKey) {
-      const test = await testGeminiApiKey(body.geminiApiKey, body.modelName || 'gemini-2.0-flash');
+    if (body.testKeyOnly) {
+      const keyToTest = (body.geminiApiKey && body.geminiApiKey.trim()) || getClassifierConfig().geminiApiKey;
+      if (!keyToTest) {
+        return NextResponse.json({ success: false, message: 'Please enter a Gemini API Key first.' });
+      }
+
+      const test = await testGeminiApiKey(keyToTest, body.modelName || 'gemini-2.0-flash');
       if (test.valid && test.suggestedModel) {
         saveClassifierConfig({
           modelName: test.suggestedModel

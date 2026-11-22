@@ -14,7 +14,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
 }) => {
   const [apiKey, setApiKey] = useState('');
   const [hasExistingKey, setHasExistingKey] = useState(false);
-  const [modelName, setModelName] = useState('gemini-2.0-flash');
+  const [modelName, setModelName] = useState('gemini-flash-lite-latest');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [activeProvider, setActiveProvider] = useState<'gemini' | 'academic-rubric'>('academic-rubric');
   
@@ -32,7 +32,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
         const data = await res.json();
         if (data.success && data.config) {
           setHasExistingKey(data.config.hasGeminiKey);
-          setModelName(data.config.modelName || 'gemini-2.0-flash');
+          setModelName(data.config.modelName || 'gemini-flash-lite-latest');
           setActiveProvider(data.config.provider || (data.config.hasGeminiKey ? 'gemini' : 'academic-rubric'));
         }
       } catch (err) {
@@ -49,9 +49,14 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
     }
     setIsTesting(true);
     setTestResult(null);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
     try {
       const res = await fetch('/api/articles/reclassify', {
         method: 'PUT',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           testKeyOnly: true,
@@ -59,6 +64,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
           modelName
         })
       });
+      clearTimeout(timeoutId);
       const data = await res.json();
       if (data.success) {
         setTestResult({ success: true, message: data.message || 'Gemini API connection verified successfully!' });
@@ -68,15 +74,18 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
         if (Array.isArray(data.availableModels) && data.availableModels.length > 0) {
           setAvailableModels(data.availableModels);
         }
-        if (apiKey.trim()) {
-          setHasExistingKey(true);
-          setActiveProvider('gemini');
-        }
+        setHasExistingKey(true);
+        setActiveProvider('gemini');
       } else {
         setTestResult({ success: false, message: data.message || 'API connection failed. Check your key.' });
       }
     } catch (err: any) {
-      setTestResult({ success: false, message: err.message || 'Network error connecting to Gemini API.' });
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        setTestResult({ success: false, message: 'Connection test timed out (10s). Check network connectivity.' });
+      } else {
+        setTestResult({ success: false, message: err.message || 'Network error connecting to Gemini API.' });
+      }
     } finally {
       setIsTesting(false);
     }
@@ -236,15 +245,15 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
                   onChange={(e) => setModelName(e.target.value)}
                   className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-teal-700 font-medium"
                 >
-                  <option value="gemini-2.0-flash">Gemini 2.0 Flash (Recommended)</option>
-                  <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                  <option value="gemini-1.5-flash-latest">Gemini 1.5 Flash Latest</option>
+                  <option value="gemini-flash-lite-latest">Gemini Flash Lite (Fast & Reliable - Recommended)</option>
+                  <option value="gemini-flash-latest">Gemini Flash Latest</option>
+                  <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
+                  <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
                   <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-                  <option value="gemini-2.0-flash-exp">Gemini 2.0 Flash Experimental</option>
-                  <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
                   {availableModels.filter(m => ![
-                    'gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-1.5-flash-latest',
-                    'gemini-1.5-flash', 'gemini-2.0-flash-exp', 'gemini-1.5-pro'
+                    'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash',
+                    'gemini-3.5-flash-lite', 'gemini-2.0-flash', 'gemini-1.5-flash'
                   ].includes(m)).map(m => (
                     <option key={m} value={m}>{m} (Active on your API Key)</option>
                   ))}

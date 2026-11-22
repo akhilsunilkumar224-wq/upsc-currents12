@@ -17,6 +17,7 @@ interface HeaderProps {
   savedCount: number;
   onOpenSourcesModal: () => void;
   onOpenGeminiModal: () => void;
+  onOpenLaunchpad?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -30,7 +31,8 @@ export const Header: React.FC<HeaderProps> = ({
   onTabChange,
   savedCount,
   onOpenSourcesModal,
-  onOpenGeminiModal
+  onOpenGeminiModal,
+  onOpenLaunchpad
 }) => {
   const [isEditionDropdownOpen, setIsEditionDropdownOpen] = useState(false);
 
@@ -56,12 +58,12 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div className="flex items-center space-x-3">
             <button
-              onClick={onOpenGeminiModal}
-              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition cursor-pointer"
-              title="Configure Gemini AI or Re-classify articles"
+              onClick={onOpenLaunchpad || onOpenGeminiModal}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gradient-to-r from-teal-50 to-indigo-50 text-teal-900 border border-teal-200/80 hover:bg-teal-100 transition cursor-pointer shadow-2xs"
+              title="Launchpad & Real-Time Gemini AI Key"
             >
-              <Sparkles className="w-3.5 h-3.5 text-teal-700 animate-pulse" />
-              <span>AI Classifier (Gemini)</span>
+              <Sparkles className="w-3.5 h-3.5 text-teal-700 animate-wiggle" />
+              <span>Launchpad (Gemini AI)</span>
             </button>
             <span className="text-slate-300">|</span>
             <button
@@ -83,15 +85,17 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-navy-900 font-serif">
-                  UPSC Daily Syllabus Study
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-navy-900 font-serif flex items-center">
+                  <span>UPSC</span>
+                  <span className="text-teal-700">.</span>
+                  <span className="bg-gradient-to-r from-teal-700 via-indigo-600 to-purple-700 bg-clip-text text-transparent">Currents</span>
                 </h1>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-paper-100 text-slate-700 border border-paper-300">
-                  Daily Briefing
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                  UPSC CSE
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Every news story mapped to Prelims concepts, Mains frameworks, and verified PYQs
+                Real-time, syllabus-mapped study intelligence, Prelims concepts, Mains frameworks & AI Mentor
               </p>
             </div>
           </div>

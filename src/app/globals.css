@@ -49,3 +49,73 @@ body {
   background-color: #ccfbf1;
   color: #0f766e;
 }
+
+/* Wiggling and Glowing AI Blob Animations */
+@keyframes wiggle {
+  0%, 100% {
+    transform: rotate(-4deg) scale(1);
+  }
+  50% {
+    transform: rotate(4deg) scale(1.06);
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(13, 148, 136, 0.45), 0 0 28px rgba(99, 102, 241, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(13, 148, 136, 0.75), 0 0 45px rgba(99, 102, 241, 0.5);
+  }
+}
+
+@keyframes floatBob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-wiggle {
+  animation: wiggle 2.4s ease-in-out infinite;
+}
+
+.animate-pulseGlow {
+  animation: pulseGlow 2.8s ease-in-out infinite;
+}
+
+.animate-floatBob {
+  animation: floatBob 2s ease-in-out infinite;
+}
+
+@keyframes morphBlob {
+  0%, 100% {
+    border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
+  }
+  33% {
+    border-radius: 68% 32% 54% 46% / 42% 60% 40% 58%;
+  }
+  66% {
+    border-radius: 38% 62% 63% 37% / 70% 33% 67% 30%;
+  }
+}
+
+.animate-morphBlob {
+  animation: morphBlob 5s ease-in-out infinite alternate;
+}
+
+@keyframes bounceArrow {
+  0%, 100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(3px, -4px);
+  }
+}
+
+.animate-bounceArrow {
+  animation: bounceArrow 1.6s ease-in-out infinite;
+}
+

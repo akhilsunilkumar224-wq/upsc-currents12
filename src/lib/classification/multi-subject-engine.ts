@@ -181,54 +181,46 @@ ${excerpt}
 Analyze this article, identify all correlated UPSC subjects, and generate the complete 9-point study breakdown in strict JSON format.
 `;
 
-  const makeApiCall = async (model: string, apiVersion: string = 'v1beta') => {
-    const url = `https://generativelanguage.googleapis.com/${apiVersion}/models/${model}:generateContent?key=${cleanKey}`;
+  const makeApiCall = async (model: string, timeoutMs: number = 4500) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 22000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
-    const response = await fetch(url, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        systemInstruction: { parts: [{ text: MULTI_SUBJECT_GEMINI_PROMPT }] },
-        generationConfig: {
-          temperature: 0.15,
-          responseMimeType: 'application/json'
-        }
-      })
-    });
-
-    clearTimeout(timeout);
-    return response;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          systemInstruction: { parts: [{ text: MULTI_SUBJECT_GEMINI_PROMPT }] },
+          generationConfig: {
+            temperature: 0.15,
+            responseMimeType: 'application/json'
+          }
+        })
+      });
+      clearTimeout(timeout);
+      return response;
+    } catch (err) {
+      clearTimeout(timeout);
+      return null;
+    }
   };
 
   try {
-    let response = await makeApiCall(activeModel, 'v1beta');
+    let response = await makeApiCall(activeModel, 4500);
 
-    // If 404 model not found, auto-discover active models for this key
-    if (response.status === 404 || !response.ok) {
-      const available = await listAvailableGeminiModels(cleanKey);
-      if (available.length > 0) {
-        const preferred = available.find(m => m.includes('2.0-flash'))
-          || available.find(m => m.includes('2.5-flash'))
-          || available.find(m => m.includes('1.5-flash'))
-          || available.find(m => m.includes('flash'))
-          || available[0];
-        if (preferred && preferred !== activeModel) {
-          activeModel = preferred;
-          saveClassifierConfig({ modelName: activeModel });
-          response = await makeApiCall(activeModel, 'v1beta');
-          if (!response.ok) {
-            response = await makeApiCall(activeModel, 'v1');
-          }
-        }
+    // If call failed, timed out, or returned 404/503/429, try gemini-flash-lite-latest once
+    if (!response || !response.ok) {
+      if (activeModel !== 'gemini-flash-lite-latest') {
+        activeModel = 'gemini-flash-lite-latest';
+        response = await makeApiCall('gemini-flash-lite-latest', 3500);
       }
     }
 
-    if (!response.ok) {
-      console.error(`Gemini multi-subject error HTTP ${response.status}:`, await response.text());
+    if (!response || !response.ok) {
+      // Fallback gracefully to semantic graph engine without delay
       return null;
     }
 

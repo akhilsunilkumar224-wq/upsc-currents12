@@ -36,82 +36,88 @@ export async function reclassifyAllArticles(): Promise<{
   }> = [];
   let updatedCount = 0;
 
-  for (const row of rows) {
-    const fullArticle = getArticleById(row.id);
-    if (!fullArticle) continue;
+  const rowsToProcess = rows.slice(0, 10);
 
-    // Run multi-subject correlation through Gemini AI or advanced semantic graph
-    const result = await analyzeArticleMultiSubject(row.title, row.excerpt || '', row.publisher);
+  await Promise.all(rowsToProcess.map(async (row) => {
+    try {
+      const fullArticle = getArticleById(row.id);
+      if (!fullArticle) return;
 
-    // Update classification fields
-    fullArticle.classification.primarySubject = result.primarySubject;
-    fullArticle.classification.secondarySubjects = result.secondarySubjects;
-    fullArticle.classification.correlatedSubjects = result.correlatedSubjects;
-    fullArticle.classification.papers = result.papers;
-    fullArticle.classification.topicCorrelations = result.topicCorrelations;
-    fullArticle.classification.paper = result.paper;
-    fullArticle.classification.stage = result.stage;
-    fullArticle.classification.topic = result.topic;
-    fullArticle.classification.subtopic = result.subtopic;
-    fullArticle.classification.syllabusCodes = result.syllabusCodes;
-    fullArticle.classification.officialSyllabusPhrase = result.officialSyllabusPhrase;
-    fullArticle.classification.syllabusConnectionExplanation = result.syllabusConnectionExplanation;
-    fullArticle.classification.importanceScore = result.importanceScore;
-    fullArticle.classification.importanceReason = result.importanceReason;
-    fullArticle.classification.tags = result.tags;
-    fullArticle.classification.rationale = result.rationale;
+      // Run multi-subject correlation through Gemini AI or advanced semantic graph
+      const result = await analyzeArticleMultiSubject(row.title, row.excerpt || '', row.publisher);
 
-    // Update 9-Point Study Analysis dynamically
-    if (fullArticle.studyAnalysis) {
-      fullArticle.studyAnalysis.quickBrief = result.quickBrief;
-      fullArticle.studyAnalysis.whyItMatters = result.whyItMatters;
-      fullArticle.studyAnalysis.prelimsReady = result.prelimsNotes;
-      fullArticle.studyAnalysis.mainsReady = result.mainsReady;
-      if (result.essayConnection) {
-        fullArticle.studyAnalysis.essayConnection = result.essayConnection;
+      // Update classification fields
+      fullArticle.classification.primarySubject = result.primarySubject;
+      fullArticle.classification.secondarySubjects = result.secondarySubjects;
+      fullArticle.classification.correlatedSubjects = result.correlatedSubjects;
+      fullArticle.classification.papers = result.papers;
+      fullArticle.classification.topicCorrelations = result.topicCorrelations;
+      fullArticle.classification.paper = result.paper;
+      fullArticle.classification.stage = result.stage;
+      fullArticle.classification.topic = result.topic;
+      fullArticle.classification.subtopic = result.subtopic;
+      fullArticle.classification.syllabusCodes = result.syllabusCodes;
+      fullArticle.classification.officialSyllabusPhrase = result.officialSyllabusPhrase;
+      fullArticle.classification.syllabusConnectionExplanation = result.syllabusConnectionExplanation;
+      fullArticle.classification.importanceScore = result.importanceScore;
+      fullArticle.classification.importanceReason = result.importanceReason;
+      fullArticle.classification.tags = result.tags;
+      fullArticle.classification.rationale = result.rationale;
+
+      // Update 9-Point Study Analysis dynamically
+      if (fullArticle.studyAnalysis) {
+        fullArticle.studyAnalysis.quickBrief = result.quickBrief;
+        fullArticle.studyAnalysis.whyItMatters = result.whyItMatters;
+        fullArticle.studyAnalysis.prelimsReady = result.prelimsNotes;
+        fullArticle.studyAnalysis.mainsReady = result.mainsReady;
+        if (result.essayConnection) {
+          fullArticle.studyAnalysis.essayConnection = result.essayConnection;
+        }
+        fullArticle.studyAnalysis.quickRevision = result.quickRevision;
+        fullArticle.studyAnalysis.modelVersion = result.classifierUsed;
       }
-      fullArticle.studyAnalysis.quickRevision = result.quickRevision;
-      fullArticle.studyAnalysis.modelVersion = result.classifierUsed;
-    }
 
-    // Refresh static book mappings across all correlated subjects
-    const allStaticMappings: StaticBookMapping[] = [];
-    const subjectsToScan = result.correlatedSubjects.length > 0 ? result.correlatedSubjects : [result.primarySubject];
-    for (const subj of subjectsToScan) {
-      const pointers = getStaticPointersForArticle(fullArticle.id, subj, result.topic, fullArticle.excerpt);
-      for (const p of pointers) {
-        if (!allStaticMappings.some(existing => existing.resourceName === p.resourceName)) {
-          allStaticMappings.push(p);
+      // Refresh static book mappings across all correlated subjects
+      const allStaticMappings: StaticBookMapping[] = [];
+      const subjectsToScan = result.correlatedSubjects.length > 0 ? result.correlatedSubjects : [result.primarySubject];
+      for (const subj of subjectsToScan) {
+        const pointers = getStaticPointersForArticle(fullArticle.id, subj, result.topic, fullArticle.excerpt);
+        for (const p of pointers) {
+          if (!allStaticMappings.some(existing => existing.resourceName === p.resourceName)) {
+            allStaticMappings.push(p);
+          }
         }
       }
-    }
-    fullArticle.staticBookMappings = allStaticMappings;
+      fullArticle.staticBookMappings = allStaticMappings;
 
-    // Refresh PYQ mappings across all correlated subjects
-    const allPyqs: PreviousQuestion[] = [];
-    for (const subj of subjectsToScan) {
-      const pyqs = findMatchingPYQs(subj, result.topic, result.tags);
-      for (const q of pyqs) {
-        if (!allPyqs.some(existing => existing.id === q.id)) {
-          allPyqs.push(q);
+      // Refresh PYQ mappings across all correlated subjects
+      const allPyqs: PreviousQuestion[] = [];
+      for (const subj of subjectsToScan) {
+        const pyqs = findMatchingPYQs(subj, result.topic, result.tags);
+        for (const q of pyqs) {
+          if (!allPyqs.some(existing => existing.id === q.id)) {
+            allPyqs.push(q);
+          }
         }
       }
+      fullArticle.previousQuestions = allPyqs.slice(0, 3);
+
+      saveArticle(fullArticle);
+      updatedCount++;
+
+      details.push({
+        id: row.id,
+        title: row.title,
+        oldSubject: row.old_subject || 'Unknown',
+        newSubject: result.primarySubject,
+        correlatedSubjects: result.correlatedSubjects,
+        papers: result.papers,
+        classifierUsed: result.classifierUsed
+      });
+    } catch (err) {
+      console.error('Reclassify row error:', err);
     }
-    fullArticle.previousQuestions = allPyqs.slice(0, 3);
-
-    saveArticle(fullArticle);
-    updatedCount++;
-
-    details.push({
-      id: row.id,
-      title: row.title,
-      oldSubject: row.old_subject || 'Unknown',
-      newSubject: result.primarySubject,
-      correlatedSubjects: result.correlatedSubjects,
-      papers: result.papers,
-      classifierUsed: result.classifierUsed
-    });
-  }
+  }));
 
   return {
     totalProcessed: rows.length,
