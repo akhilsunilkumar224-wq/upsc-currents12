@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Calendar, Clock, RefreshCw, BookMarked, Layers, ShieldCheck, ChevronDown, CheckCircle2 } from 'lucide-react';
+import { Calendar, Clock, RefreshCw, BookMarked, Layers, ShieldCheck, ChevronDown, CheckCircle2, Sparkles } from 'lucide-react';
 import { EditionInfo } from '@/lib/types';
 import { formatEditionDate, formatToIstDateTime } from '@/lib/date-utils';
 
@@ -16,6 +16,7 @@ interface HeaderProps {
   onTabChange: (tab: 'all' | 'saved' | 'revision') => void;
   savedCount: number;
   onOpenSourcesModal: () => void;
+  onOpenGeminiModal: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -28,7 +29,8 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
   savedCount,
-  onOpenSourcesModal
+  onOpenSourcesModal,
+  onOpenGeminiModal
 }) => {
   const [isEditionDropdownOpen, setIsEditionDropdownOpen] = useState(false);
 
@@ -52,7 +54,16 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-3">
+            <button
+              onClick={onOpenGeminiModal}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition cursor-pointer"
+              title="Configure Gemini AI or Re-classify articles"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-teal-700 animate-pulse" />
+              <span>AI Classifier (Gemini)</span>
+            </button>
+            <span className="text-slate-300">|</span>
             <button
               onClick={onOpenSourcesModal}
               className="inline-flex items-center space-x-1 text-slate-600 hover:text-teal-700 transition font-medium cursor-pointer"
@@ -61,8 +72,6 @@ export const Header: React.FC<HeaderProps> = ({
               <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
               <span>Verified Sources & Audit</span>
             </button>
-            <span className="text-slate-300">|</span>
-            <span className="text-slate-500">UPSC CSE 2025–2026 Edition</span>
           </div>
         </div>
 

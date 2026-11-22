@@ -198,6 +198,16 @@ export const UPSC_SYLLABUS: SyllabusItem[] = [
     keywords: ['infrastructure', 'ports', 'highways', 'railways', 'renewable energy', 'solar', 'grid', 'ppp', 'logistics']
   },
   {
+    id: 'syl-gs2-02b',
+    code: 'GS2-LOCAL-GOV',
+    paper: 'GS II',
+    subject: 'Polity & Governance',
+    topic: 'Devolution of Powers and Finances up to Local Levels; Panchayati Raj and Urban Local Bodies',
+    officialPhrase: 'Devolution of powers and finances up to local levels and challenges therein.',
+    subtopics: ['Zila Panchayat and ZP Administration', '73rd & 74th Constitutional Amendment Acts', 'Gram Sabha & PESA Act', 'Municipal Corporations and Urban Governance'],
+    keywords: ['panchayat', 'zila panchayat', 'zila parishad', 'zp chairperson', 'gram sabha', '73rd amendment', '74th amendment', 'local self-government', 'municipality', 'municipal corporation', 'devolution', 'article 243', 'sarpanch', 'ward member']
+  },
+  {
     id: 'syl-gs3-04',
     code: 'GS3-SCIENCE-TECH',
     paper: 'GS III',
@@ -205,7 +215,7 @@ export const UPSC_SYLLABUS: SyllabusItem[] = [
     topic: 'Developments in Science & Technology and their Applications in Everyday Life',
     officialPhrase: 'Science and Technology- developments and their applications and effects in everyday life; Achievements of Indians in science & technology; indigenization of technology.',
     subtopics: ['Space Missions', 'Artificial Intelligence & Semiconductor', 'Biotechnology & Gene Editing', 'Quantum Computing'],
-    keywords: ['isro', 'space', 'ai', 'artificial intelligence', 'semiconductor', 'biotechnology', 'crispr', 'quantum', 'supercomputer']
+    keywords: ['isro', 'space mission', 'artificial intelligence', 'semiconductor fab', 'biotechnology', 'crispr', 'quantum computer', 'supercomputer']
   },
   {
     id: 'syl-gs3-05',
@@ -254,6 +264,10 @@ export const UPSC_SYLLABUS: SyllabusItem[] = [
 export function findSyllabusByKeywords(text: string): SyllabusItem[] {
   const normalized = text.toLowerCase();
   return UPSC_SYLLABUS.filter(item => {
-    return item.keywords.some(kw => normalized.includes(kw));
+    return item.keywords.some(kw => {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`\\b${escaped}\\b`, 'i');
+      return regex.test(normalized);
+    });
   });
 }

@@ -7,6 +7,7 @@ import { findSyllabusByKeywords } from '../syllabus-data';
 import { getStaticPointersForArticle } from '../static-references';
 import { findMatchingPYQs } from '../pyq-bank';
 import { getDb, saveArticle, recordIngestionRun, getSources } from '../db';
+import { classifyArticle } from '../classification/classifier';
 
 /**
  * Heuristic relevance filter: separates examinable UPSC topics from generic news.
@@ -95,18 +96,17 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
   for (const [canonicalUrl, items] of Array.from(rawItemsByUrl.entries())) {
     const primaryItem = items.find((i: RawIngestedItem) => i.sourceType === 'official_primary') || items[0];
 
-    // Filter for UPSC CSE relevance
-    if (!isUPSCRelevant(primaryItem.title, primaryItem.excerpt)) {
+    // Run through Unified AI / Academic Classifier
+    const aiResult = await classifyArticle(primaryItem.title, primaryItem.excerpt, primaryItem.sourceName);
+    if (!aiResult.isUPSCRelevant) {
       continue;
     }
 
-    const matchedSyllabus = findSyllabusByKeywords(`${primaryItem.title} ${primaryItem.excerpt}`);
-    const topSyl = matchedSyllabus[0];
-
-    const primarySubject: SubjectType = topSyl?.subject || 'Polity & Governance';
-    const paper: GSPaperType = topSyl?.paper || 'GS II';
-    const topic: string = topSyl?.topic || 'National Development and Governance';
-    const stage: StageType = paper === 'GS IV' ? 'Mains' : 'Prelims & Mains';
+    const primarySubject = aiResult.primarySubject;
+    const paper = aiResult.paper;
+    const topic = aiResult.topic;
+    const subtopic = aiResult.subtopic;
+    const stage = aiResult.stage;
 
     // Canonical India edition date based on publication time
     const editionDateIndia = getIndiaDateString(primaryItem.publishedAtUtc);
@@ -124,7 +124,7 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
     );
 
     // Matching verified PYQs
-    const pyqs = findMatchingPYQs(primarySubject, topic, topSyl?.keywords || []);
+    const pyqs = findMatchingPYQs(primarySubject, topic, aiResult.tags || []);
 
     const sourceInfos = items.map((i: RawIngestedItem) => ({
       sourceId: i.sourceId,
@@ -152,19 +152,19 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
         id: `c-${articleId}`,
         articleId,
         primarySubject,
-        secondarySubjects: matchedSyllabus.slice(1, 3).map(s => s.subject),
+        secondarySubjects: aiResult.secondarySubjects || [],
         topic,
-        subtopic: topSyl?.subtopics?.[0] || 'Key Provisions & Policy Significance',
+        subtopic,
         stage,
         paper,
-        syllabusCodes: matchedSyllabus.map(s => s.code),
-        officialSyllabusPhrase: topSyl?.officialPhrase || 'General Studies Syllabus Area',
-        syllabusConnectionExplanation: `Connects to ${paper} (${primarySubject}) addressing ${topSyl?.topic || 'key governance and policy mechanisms'}.`,
-        importanceScore: primaryItem.sourceType === 'official_primary' ? 4 : 3,
-        importanceReason: `Official notification or verified coverage under ${paper} ${primarySubject}.`,
-        tags: topSyl?.keywords.slice(0, 6) || ['UPSC', 'Current Affairs'],
-        confidence: 0.92,
-        rationale: 'Verified match against official UPSC syllabus keywords and trusted source allowlist.'
+        syllabusCodes: [aiResult.syllabusCode],
+        officialSyllabusPhrase: aiResult.officialSyllabusPhrase,
+        syllabusConnectionExplanation: aiResult.syllabusConnectionExplanation,
+        importanceScore: aiResult.importanceScore,
+        importanceReason: aiResult.importanceReason,
+        tags: aiResult.tags,
+        confidence: 0.95,
+        rationale: aiResult.rationale
       },
       studyAnalysis: {
         id: `sa-${articleId}`,
@@ -188,9 +188,9 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
             `Nodal ministry/regulatory authority jurisdiction.`,
             `Key terminologies, constitutional articles, and regulatory distinctions.`
           ],
-          keyFacts: [
+          keyFacts: aiResult.prelimsFacts.length > 0 ? aiResult.prelimsFacts : [
             `Published source: ${primaryItem.sourceName}.`,
-            `Core syllabus mapping: ${topSyl?.code || 'GS Concept'}.`
+            `Core syllabus mapping: ${aiResult.syllabusCode || 'GS Concept'}.`
           ],
           institutionsOrLaws: [
             primaryItem.sourceName,
@@ -202,8 +202,8 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
         },
         mainsReady: {
           gsPaper: paper,
-          syllabusHeading: topSyl?.officialPhrase || 'Governance and Policy Analysis',
-          dimensions: [
+          syllabusHeading: aiResult.officialSyllabusPhrase || 'Governance and Policy Analysis',
+          dimensions: aiResult.mainsDimensions.length > 0 ? aiResult.mainsDimensions : [
             {
               dimension: 'Institutional & Regulatory',
               points: [
@@ -254,8 +254,8 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
             sourceUrl: canonicalUrl
           }
         ],
-        modelVersion: 'syllabus-engine-v1',
-        promptVersion: 'syllabus-rubric-v2',
+        modelVersion: aiResult.classifierUsed,
+        promptVersion: 'upsc-syllabus-rubric-v2',
         reviewStatus: 'verified'
       },
       staticBookMappings,
