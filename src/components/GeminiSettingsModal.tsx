@@ -149,20 +149,20 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
           <div className="bg-paper-50 p-4 rounded-xl border border-paper-200 text-xs space-y-2">
             <h4 className="font-bold text-navy-900 uppercase tracking-wider text-[11px] flex items-center">
               <Shield className="w-3.5 h-3.5 mr-1 text-teal-700" />
-              <span>Strict UPSC Subject Separation Rules</span>
+              <span>Multi-Subject Recognition & Classification Standards</span>
             </h4>
             <ul className="list-disc list-inside space-y-1 text-slate-700 leading-relaxed">
+              <li>
+                <strong>Multi-Subject Correlations:</strong> Recognizes that single news developments correlate with multiple UPSC subjects (e.g., Digital Governance spans <em>Polity & Governance</em> and <em>Science & Technology</em>; Border Agreements span <em>International Relations</em> and <em>History</em>).
+              </li>
               <li>
                 <strong>Panchayati Raj & Zila Panchayat (ZP):</strong> Strictly classified under <strong>Polity & Governance (GS II)</strong>. Never mislabeled as Science & Technology, even when digital portals or administrative tools are mentioned.
               </li>
               <li>
-                <strong>Banking & Central Bank (RBI):</strong> Repo rates, VRR auctions, and treasury bills strictly classified under <strong>Economy (GS III)</strong>.
+                <strong>Banking & Central Bank (RBI):</strong> Repo rates, VRR auctions, and liquidity measures strictly classified under <strong>Economy (GS III)</strong>.
               </li>
               <li>
-                <strong>Diplomacy & Foreign Visits:</strong> Bilateral meetings with neighboring nations (e.g. Nepal, USA, China) strictly mapped to <strong>International Relations (GS II)</strong>.
-              </li>
-              <li>
-                <strong>Science & Technology:</strong> Reserved strictly for real space missions (ISRO), semiconductor fabrication, quantum physics, and biotechnology breakthroughs. Substring matches like naked 'ai' in 'chair' or 'affairs' are completely eliminated.
+                <strong>Science & Technology:</strong> Reserved strictly for real space missions (ISRO), semiconductor fabrication, quantum computing, and biotechnology breakthroughs. Substring matches like naked 'ai' in 'chair' or 'affairs' are completely eliminated.
               </li>
             </ul>
           </div>

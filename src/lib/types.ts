@@ -157,11 +157,24 @@ export interface PreviousQuestion {
   syllabusCode?: string;
 }
 
+export interface SubjectCorrelation {
+  subject: SubjectType;
+  paper: GSPaperType;
+  topic: string;
+  subtopic: string;
+  syllabusCode: string;
+  syllabusPhrase: string;
+  whyRelated: string;
+}
+
 export interface ArticleClassification {
   id: string;
   articleId: string;
   primarySubject: SubjectType;
   secondarySubjects: SubjectType[];
+  correlatedSubjects?: SubjectType[]; // All correlated subjects (e.g. Polity + Science & Tech)
+  papers?: GSPaperType[];             // All correlated GS Papers (e.g. GS II + GS III)
+  topicCorrelations?: SubjectCorrelation[]; // Specific correlation for each subject
   topic: string;
   subtopic: string;
   stage: StageType;

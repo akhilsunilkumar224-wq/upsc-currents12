@@ -19,10 +19,12 @@ import {
   Building,
   Flag,
   Copy,
-  Check
+  Check,
+  Network
 } from 'lucide-react';
 import { Article } from '@/lib/types';
 import { ReportIssueModal } from './ReportIssueModal';
+import { getSubjectBadgeStyle } from './ArticleCard';
 
 interface ArticleDetailModalProps {
   article: Article | null;
@@ -44,6 +46,19 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
   const { classification, studyAnalysis, staticBookMappings, previousQuestions, sources, isBookmarked } = article;
   const { quickBrief, whyItMatters, prelimsReady, mainsReady, essayConnection, quickRevision, citations } = studyAnalysis;
 
+  // Correlated subjects list
+  const correlated = classification.correlatedSubjects && classification.correlatedSubjects.length > 0
+    ? classification.correlatedSubjects
+    : [classification.primarySubject, ...(classification.secondarySubjects || [])];
+  const uniqueSubjects = Array.from(new Set(correlated.filter(Boolean)));
+
+  // GS Papers list
+  const papers = classification.papers && classification.papers.length > 0
+    ? classification.papers
+    : [classification.paper];
+  const uniquePapers = Array.from(new Set(papers.filter(Boolean)));
+  const isMultiSubject = uniqueSubjects.length > 1;
+
   const handleCopyLink = () => {
     if (typeof window !== 'undefined') {
       navigator.clipboard.writeText(article.canonicalUrl);
@@ -60,15 +75,32 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
         <div className="p-4 sm:p-6 border-b border-paper-200 bg-paper-50/80 backdrop-blur-md flex items-start justify-between gap-4 sticky top-0 z-20">
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-navy-900 text-white">
-                {classification.paper}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
-                {classification.primarySubject}
-              </span>
+              {uniquePapers.map(p => (
+                <span key={p} className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-navy-900 text-white">
+                  {p}
+                </span>
+              ))}
+
+              {uniqueSubjects.map(subj => (
+                <span
+                  key={subj}
+                  className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border ${getSubjectBadgeStyle(subj)}`}
+                >
+                  {subj}
+                </span>
+              ))}
+
               <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-paper-200 text-slate-700">
                 {classification.stage}
               </span>
+
+              {isMultiSubject && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <Network className="w-3 h-3 mr-1 text-indigo-600" />
+                  Cross-Disciplinary
+                </span>
+              )}
+
               {article.isSample && (
                 <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                   Curated Editorial Sample
@@ -168,6 +200,56 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
 
         {/* Scrollable Study Body */}
         <div className="overflow-y-auto p-4 sm:p-6 md:p-8 space-y-8 bg-paper-50/40">
+
+          {/* CROSS-DISCIPLINARY MULTI-SUBJECT CORRELATION MAP */}
+          {classification.topicCorrelations && classification.topicCorrelations.length > 0 && (
+            <section className="bg-gradient-to-r from-navy-900 to-slate-900 text-white rounded-xl p-5 sm:p-6 shadow-md border border-navy-800">
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-navy-700/60">
+                <div className="flex items-center space-x-2">
+                  <Network className="w-5 h-5 text-teal-400" />
+                  <h3 className="text-base font-bold text-white font-serif tracking-tight">
+                    CROSS-DISCIPLINARY SYLLABUS CORRELATION MAP
+                  </h3>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-navy-800 text-teal-300 border border-navy-700">
+                  {classification.topicCorrelations.length} Correlated UPSC Domains
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {classification.topicCorrelations.map((tc, idx) => (
+                  <div key={idx} className="bg-navy-950/70 rounded-lg p-3.5 border border-navy-700/80 flex flex-col justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/30">
+                          {tc.paper}
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-white/10 text-slate-200">
+                          {tc.subject}
+                        </span>
+                        {tc.syllabusCode && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-navy-800 text-slate-400">
+                            {tc.syllabusCode}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="font-bold text-sm text-white mb-1">
+                        {tc.topic} {tc.subtopic ? `• ${tc.subtopic}` : ''}
+                      </h4>
+                      <p className="text-xs text-slate-300 leading-relaxed mt-1">
+                        {tc.whyRelated}
+                      </p>
+                    </div>
+                    {tc.syllabusPhrase && (
+                      <div className="mt-2.5 pt-2 border-t border-navy-800/80 text-[11px] text-teal-300/90 italic">
+                        "{tc.syllabusPhrase}"
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* SECTION 1: QUICK BRIEF */}
           {(activeTabSection === 'all' || activeTabSection === 'prelims') && (

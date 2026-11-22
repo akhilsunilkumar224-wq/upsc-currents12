@@ -1,13 +1,13 @@
 // Daily News Ingestion and UPSC CSE Syllabus Mapping Pipeline
 import { GenericRssAdapter } from './adapters/generic-rss-adapter';
 import { RawIngestedItem, SourceAdapter, normalizeCanonicalUrl } from './adapters/source-adapter';
-import { Article, IngestionRun, SourceType, SubjectType, GSPaperType, StageType } from '../types';
+import { Article, IngestionRun, SourceType, SubjectType, GSPaperType, StageType, StaticBookMapping, PreviousQuestion } from '../types';
 import { getIndiaDateString, formatToIstDateTime } from '../date-utils';
 import { findSyllabusByKeywords } from '../syllabus-data';
 import { getStaticPointersForArticle } from '../static-references';
 import { findMatchingPYQs } from '../pyq-bank';
 import { getDb, saveArticle, recordIngestionRun, getSources } from '../db';
-import { classifyArticle } from '../classification/classifier';
+import { analyzeArticleMultiSubject } from '../classification/multi-subject-engine';
 
 /**
  * Heuristic relevance filter: separates examinable UPSC topics from generic news.
@@ -96,8 +96,8 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
   for (const [canonicalUrl, items] of Array.from(rawItemsByUrl.entries())) {
     const primaryItem = items.find((i: RawIngestedItem) => i.sourceType === 'official_primary') || items[0];
 
-    // Run through Unified AI / Academic Classifier
-    const aiResult = await classifyArticle(primaryItem.title, primaryItem.excerpt, primaryItem.sourceName);
+    // Run through Unified AI / Semantic Graph Multi-Subject Classifier
+    const aiResult = await analyzeArticleMultiSubject(primaryItem.title, primaryItem.excerpt, primaryItem.sourceName);
     if (!aiResult.isUPSCRelevant) {
       continue;
     }
@@ -115,16 +115,28 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
     const idSlug = canonicalUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(-32);
     const articleId = `art-${primaryItem.sourceCode}-${idSlug}`;
 
-    // Static reference pointers
-    const staticBookMappings = getStaticPointersForArticle(
-      articleId,
-      primarySubject,
-      topic,
-      primaryItem.excerpt
-    );
+    // Static reference pointers across all correlated subjects
+    const subjectsToScan = aiResult.correlatedSubjects.length > 0 ? aiResult.correlatedSubjects : [primarySubject];
+    const staticBookMappings: StaticBookMapping[] = [];
+    for (const subj of subjectsToScan) {
+      const pointers = getStaticPointersForArticle(articleId, subj, topic, primaryItem.excerpt);
+      for (const p of pointers) {
+        if (!staticBookMappings.some(existing => existing.resourceName === p.resourceName)) {
+          staticBookMappings.push(p);
+        }
+      }
+    }
 
-    // Matching verified PYQs
-    const pyqs = findMatchingPYQs(primarySubject, topic, aiResult.tags || []);
+    // Matching verified PYQs across all correlated subjects
+    const allPyqs: PreviousQuestion[] = [];
+    for (const subj of subjectsToScan) {
+      const matched = findMatchingPYQs(subj, topic, aiResult.tags || []);
+      for (const q of matched) {
+        if (!allPyqs.some(existing => existing.id === q.id)) {
+          allPyqs.push(q);
+        }
+      }
+    }
 
     const sourceInfos = items.map((i: RawIngestedItem) => ({
       sourceId: i.sourceId,
@@ -153,11 +165,14 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
         articleId,
         primarySubject,
         secondarySubjects: aiResult.secondarySubjects || [],
+        correlatedSubjects: aiResult.correlatedSubjects || [primarySubject],
+        papers: aiResult.papers || [paper],
+        topicCorrelations: aiResult.topicCorrelations || [],
         topic,
         subtopic,
         stage,
         paper,
-        syllabusCodes: [aiResult.syllabusCode],
+        syllabusCodes: aiResult.syllabusCodes || [],
         officialSyllabusPhrase: aiResult.officialSyllabusPhrase,
         syllabusConnectionExplanation: aiResult.syllabusConnectionExplanation,
         importanceScore: aiResult.importanceScore,
@@ -169,84 +184,12 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
       studyAnalysis: {
         id: `sa-${articleId}`,
         articleId,
-        quickBrief: {
-          factualSummary: primaryItem.excerpt || primaryItem.title,
-          whatHappened: primaryItem.title,
-          whoAffected: 'Relevant regulatory authorities, sector stakeholders, and citizen beneficiaries.',
-          whereWhen: `Reported on ${formatToIstDateTime(primaryItem.publishedAtUtc)} via ${primaryItem.sourceName}.`,
-          whyInEdition: `Examinable development connecting to ${paper} syllabus topics.`
-        },
-        whyItMatters: {
-          underlyingIssue: `Structural development within ${primarySubject} impacting policy design and implementation.`,
-          currentSignificance: 'Provides contemporary contextual evidence for GS answers and conceptual clarity.',
-          reportedFactVsAnalysis: `Sourced factual reporting from ${primaryItem.sourceName}. Analytical dimensions mapped to syllabus.`,
-          uncertaintiesAndContext: 'Subsequent rules, judicial directives, or notification guidelines may follow.'
-        },
-        prelimsReady: {
-          staticConcepts: [
-            `Constitutional/Statutory framework governing ${topic}.`,
-            `Nodal ministry/regulatory authority jurisdiction.`,
-            `Key terminologies, constitutional articles, and regulatory distinctions.`
-          ],
-          keyFacts: aiResult.prelimsFacts.length > 0 ? aiResult.prelimsFacts : [
-            `Published source: ${primaryItem.sourceName}.`,
-            `Core syllabus mapping: ${aiResult.syllabusCode || 'GS Concept'}.`
-          ],
-          institutionsOrLaws: [
-            primaryItem.sourceName,
-            'Relevant Regulatory / Nodal Body'
-          ],
-          commonConfusions: [
-            'Note: Distinguish between statutory guidelines versus executive discretionary orders.'
-          ]
-        },
-        mainsReady: {
-          gsPaper: paper,
-          syllabusHeading: aiResult.officialSyllabusPhrase || 'Governance and Policy Analysis',
-          dimensions: aiResult.mainsDimensions.length > 0 ? aiResult.mainsDimensions : [
-            {
-              dimension: 'Institutional & Regulatory',
-              points: [
-                `Structural capacity and administrative coordination.`,
-                `Accountability, transparency, and monitoring protocols.`
-              ]
-            },
-            {
-              dimension: 'Socio-Economic Impact',
-              points: [
-                `Direct implications for public service delivery.`,
-                `Balancing economic priorities with inclusive welfare safeguards.`
-              ]
-            }
-          ],
-          answerFramework: {
-            introduction: `Introduce the issue in the context of ${topic} and its developmental significance.`,
-            bodyPoints: [
-              `Highlight the core institutional mechanisms and recent regulatory updates.`,
-              `Examine implementation bottlenecks and administrative hurdles.`,
-              `Evaluate global or interstate best practices.`
-            ],
-            practicalWayForward: 'Strengthen inter-departmental synergy, enhance digital tracking, and ensure stakeholder participation.',
-            conclusion: `Conclude with a balanced forward-looking vision aligned with constitutional values.`,
-            suggestedWordLimit: '250 words',
-            suggestedTime: '15 minutes'
-          },
-          stakeholderImpacts: [
-            'Policy Makers & Regulators: Enhanced compliance monitoring.',
-            'Citizens & End Users: Predictable service delivery.'
-          ],
-          practicalWayForward: [
-            'Timely notification of standard operating procedures.',
-            'Continuous capacity building and institutional capacity enhancement.'
-          ]
-        },
-        quickRevision: {
-          coreIssue: primaryItem.title,
-          staticLink: staticBookMappings[0]?.verificationStatusText || 'Standard Subject Reference Guide',
-          prelimsTakeaway: `Key topic under ${primarySubject}; verify nodal authority and legal provisions.`,
-          mainsAngle: `Use as a contemporary case study for ${paper} answers on ${topic}.`,
-          keyCaveat: 'Check for subsequent official gazette notifications or rules.'
-        },
+        quickBrief: aiResult.quickBrief,
+        whyItMatters: aiResult.whyItMatters,
+        prelimsReady: aiResult.prelimsNotes,
+        mainsReady: aiResult.mainsReady,
+        essayConnection: aiResult.essayConnection,
+        quickRevision: aiResult.quickRevision,
         citations: [
           {
             claim: primaryItem.title,
@@ -259,7 +202,7 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
         reviewStatus: 'verified'
       },
       staticBookMappings,
-      previousQuestions: pyqs.slice(0, 2)
+      previousQuestions: allPyqs.slice(0, 3)
     };
 
     saveArticle(article);

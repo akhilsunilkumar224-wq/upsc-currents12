@@ -10,7 +10,10 @@ import {
   StaticBookMapping,
   PreviousQuestion,
   StudyAnalysis,
-  ArticleClassification
+  ArticleClassification,
+  SubjectType,
+  GSPaperType,
+  SubjectCorrelation
 } from './types';
 import { getCurrentIndiaDateString, formatEditionDate, formatToIstDateTime } from './date-utils';
 
@@ -79,6 +82,9 @@ function initSchema(db: DatabaseSync) {
       article_id TEXT UNIQUE NOT NULL,
       primary_subject TEXT NOT NULL,
       secondary_subjects_json TEXT NOT NULL,
+      correlated_subjects_json TEXT,
+      papers_json TEXT,
+      topic_correlations_json TEXT,
       topic TEXT NOT NULL,
       subtopic TEXT,
       stage TEXT NOT NULL,
@@ -97,6 +103,10 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_classifications_paper ON classifications(paper);
     CREATE INDEX IF NOT EXISTS idx_classifications_stage ON classifications(stage);
   `);
+
+  try { db.exec(`ALTER TABLE classifications ADD COLUMN correlated_subjects_json TEXT;`); } catch {}
+  try { db.exec(`ALTER TABLE classifications ADD COLUMN papers_json TEXT;`); } catch {}
+  try { db.exec(`ALTER TABLE classifications ADD COLUMN topic_correlations_json TEXT;`); } catch {}
 
   // Study Analysis table
   db.exec(`
@@ -325,8 +335,9 @@ export function getArticles(filter: ArticleFilterOptions = {}): Article[] {
       a.id, a.title, a.canonical_url, a.publisher, a.published_at_utc,
       a.ingested_at_utc, a.excerpt, a.language, a.edition_date_india,
       a.is_sample, a.importance_score, a.importance_reason, a.sources_json,
-      c.id as c_id, c.primary_subject, c.secondary_subjects_json, c.topic,
-      c.subtopic, c.stage, c.paper, c.syllabus_codes_json,
+      c.id as c_id, c.primary_subject, c.secondary_subjects_json,
+      c.correlated_subjects_json, c.papers_json, c.topic_correlations_json,
+      c.topic, c.subtopic, c.stage, c.paper, c.syllabus_codes_json,
       c.official_syllabus_phrase, c.syllabus_connection_explanation,
       c.tags_json, c.confidence, c.rationale,
       b.saved_at as bookmark_saved_at
@@ -344,8 +355,8 @@ export function getArticles(filter: ArticleFilterOptions = {}): Article[] {
   }
 
   if (filter.subject && filter.subject !== 'All') {
-    sql += ` AND c.primary_subject = ?`;
-    params.push(filter.subject);
+    sql += ` AND (c.primary_subject = ? OR c.secondary_subjects_json LIKE ? OR c.correlated_subjects_json LIKE ?)`;
+    params.push(filter.subject, `%"${filter.subject}"%`, `%"${filter.subject}"%`);
   }
 
   if (filter.stage && filter.stage !== 'All') {
@@ -354,8 +365,8 @@ export function getArticles(filter: ArticleFilterOptions = {}): Article[] {
   }
 
   if (filter.paper && filter.paper !== 'All') {
-    sql += ` AND c.paper = ?`;
-    params.push(filter.paper);
+    sql += ` AND (c.paper = ? OR c.papers_json LIKE ?)`;
+    params.push(filter.paper, `%"${filter.paper}"%`);
   }
 
   if (filter.onlyBookmarked) {
@@ -385,6 +396,29 @@ export function getArticles(filter: ArticleFilterOptions = {}): Article[] {
     let secondarySubjects = [];
     try { secondarySubjects = JSON.parse(r.secondary_subjects_json || '[]'); } catch { secondarySubjects = []; }
 
+    let correlatedSubjects = [r.primary_subject];
+    try {
+      if (r.correlated_subjects_json) {
+        correlatedSubjects = JSON.parse(r.correlated_subjects_json);
+      } else if (r.secondary_subjects_json) {
+        correlatedSubjects = [r.primary_subject, ...JSON.parse(r.secondary_subjects_json)];
+      }
+    } catch {}
+
+    let papers = [r.paper || 'GS II'];
+    try {
+      if (r.papers_json) {
+        papers = JSON.parse(r.papers_json);
+      }
+    } catch {}
+
+    let topicCorrelations = [];
+    try {
+      if (r.topic_correlations_json) {
+        topicCorrelations = JSON.parse(r.topic_correlations_json);
+      }
+    } catch {}
+
     let syllabusCodes = [];
     try { syllabusCodes = JSON.parse(r.syllabus_codes_json || '[]'); } catch { syllabusCodes = []; }
 
@@ -410,6 +444,9 @@ export function getArticles(filter: ArticleFilterOptions = {}): Article[] {
         articleId: r.id,
         primarySubject: r.primary_subject,
         secondarySubjects,
+        correlatedSubjects,
+        papers,
+        topicCorrelations,
         topic: r.topic || '',
         subtopic: r.subtopic || '',
         stage: r.stage || 'Prelims & Mains',
@@ -440,8 +477,9 @@ export function getArticleById(id: string): Article | null {
       a.id, a.title, a.canonical_url, a.publisher, a.published_at_utc,
       a.ingested_at_utc, a.excerpt, a.language, a.edition_date_india,
       a.is_sample, a.importance_score, a.importance_reason, a.sources_json,
-      c.id as c_id, c.primary_subject, c.secondary_subjects_json, c.topic,
-      c.subtopic, c.stage, c.paper, c.syllabus_codes_json,
+      c.id as c_id, c.primary_subject, c.secondary_subjects_json,
+      c.correlated_subjects_json, c.papers_json, c.topic_correlations_json,
+      c.topic, c.subtopic, c.stage, c.paper, c.syllabus_codes_json,
       c.official_syllabus_phrase, c.syllabus_connection_explanation,
       c.tags_json, c.confidence, c.rationale,
       b.saved_at as bookmark_saved_at,
@@ -495,6 +533,21 @@ export function getArticleById(id: string): Article | null {
 
   let secondarySubjects = [];
   try { secondarySubjects = JSON.parse(row.secondary_subjects_json || '[]'); } catch { secondarySubjects = []; }
+
+  let correlatedSubjects: SubjectType[] = [];
+  try { correlatedSubjects = JSON.parse(row.correlated_subjects_json || '[]'); } catch { correlatedSubjects = []; }
+  if (correlatedSubjects.length === 0 && row.primary_subject) {
+    correlatedSubjects = [row.primary_subject, ...(secondarySubjects || [])];
+  }
+
+  let papers: GSPaperType[] = [];
+  try { papers = JSON.parse(row.papers_json || '[]'); } catch { papers = []; }
+  if (papers.length === 0 && row.paper) {
+    papers = [row.paper];
+  }
+
+  let topicCorrelations: SubjectCorrelation[] = [];
+  try { topicCorrelations = JSON.parse(row.topic_correlations_json || '[]'); } catch { topicCorrelations = []; }
 
   let syllabusCodes = [];
   try { syllabusCodes = JSON.parse(row.syllabus_codes_json || '[]'); } catch { syllabusCodes = []; }
@@ -565,6 +618,9 @@ export function getArticleById(id: string): Article | null {
       articleId: row.id,
       primarySubject: row.primary_subject,
       secondarySubjects,
+      correlatedSubjects,
+      papers,
+      topicCorrelations,
       topic: row.topic || '',
       subtopic: row.subtopic || '',
       stage: row.stage || 'Prelims & Mains',
@@ -622,13 +678,17 @@ export function saveArticle(article: Article): boolean {
   const insertClassificationStmt = db.prepare(`
     INSERT INTO classifications (
       id, article_id, primary_subject, secondary_subjects_json,
+      correlated_subjects_json, papers_json, topic_correlations_json,
       topic, subtopic, stage, paper, syllabus_codes_json,
       official_syllabus_phrase, syllabus_connection_explanation,
       importance_score, importance_reason, tags_json, confidence, rationale
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(article_id) DO UPDATE SET
       primary_subject = excluded.primary_subject,
       secondary_subjects_json = excluded.secondary_subjects_json,
+      correlated_subjects_json = excluded.correlated_subjects_json,
+      papers_json = excluded.papers_json,
+      topic_correlations_json = excluded.topic_correlations_json,
       topic = excluded.topic,
       subtopic = excluded.subtopic,
       stage = excluded.stage,
@@ -648,6 +708,9 @@ export function saveArticle(article: Article): boolean {
     article.id,
     article.classification.primarySubject,
     JSON.stringify(article.classification.secondarySubjects || []),
+    JSON.stringify(article.classification.correlatedSubjects || [article.classification.primarySubject]),
+    JSON.stringify(article.classification.papers || [article.classification.paper]),
+    JSON.stringify(article.classification.topicCorrelations || []),
     article.classification.topic,
     article.classification.subtopic || '',
     article.classification.stage,
@@ -709,9 +772,12 @@ export function saveArticle(article: Article): boolean {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
+    let mapIdx = 0;
     for (const sm of article.staticBookMappings) {
+      mapIdx++;
+      const uniqueMappingId = `map-${article.id}-${mapIdx}-${sm.resourceName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
       insertStaticStmt.run(
-        sm.id,
+        uniqueMappingId,
         article.id,
         sm.resourceName,
         sm.edition,
