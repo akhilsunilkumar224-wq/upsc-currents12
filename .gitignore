@@ -29,8 +29,12 @@ yarn-error.log*
 # SQLite local database files (persist in volume, don't commit binaries)
 *.sqlite
 *.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
 data/*.sqlite
 data/*.sqlite-journal
+data/*.sqlite-shm
+data/*.sqlite-wal
 
 # typescript
 *.tsbuildinfo
