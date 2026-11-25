@@ -14,7 +14,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
 }) => {
   const [apiKey, setApiKey] = useState('');
   const [hasExistingKey, setHasExistingKey] = useState(false);
-  const [modelName, setModelName] = useState('gemini-flash-lite-latest');
+  const [modelName, setModelName] = useState('gemini-2.5-pro');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [activeProvider, setActiveProvider] = useState<'gemini' | 'academic-rubric'>('academic-rubric');
   
@@ -245,15 +245,12 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
                   onChange={(e) => setModelName(e.target.value)}
                   className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-teal-700 font-medium"
                 >
-                  <option value="gemini-flash-lite-latest">Gemini Flash Lite (Fast & Reliable - Recommended)</option>
+                  <option value="gemini-2.5-pro">Gemini 2.5 Pro (Best for Deep 9-Point UPSC Analysis)</option>
+                  <option value="gemini-2.5-flash">Gemini 2.5 Flash (Fast &amp; Detailed)</option>
                   <option value="gemini-flash-latest">Gemini Flash Latest</option>
-                  <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
-                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
-                  <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-                  <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                  <option value="gemini-flash-lite-latest">Gemini Flash Lite (Fastest)</option>
                   {availableModels.filter(m => ![
-                    'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash',
-                    'gemini-3.5-flash-lite', 'gemini-2.0-flash', 'gemini-1.5-flash'
+                    'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'
                   ].includes(m)).map(m => (
                     <option key={m} value={m}>{m} (Active on your API Key)</option>
                   ))}

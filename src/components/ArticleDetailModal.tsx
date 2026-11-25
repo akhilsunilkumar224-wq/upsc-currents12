@@ -21,30 +21,57 @@ import {
   Copy,
   Check,
   Network,
-  MessageSquare
+  MessageSquare,
+  RefreshCw
 } from 'lucide-react';
 import { Article } from '@/lib/types';
 import { ReportIssueModal } from './ReportIssueModal';
 import { getSubjectBadgeStyle } from './ArticleCard';
 import { ArticleChatDrawer } from './ArticleChatDrawer';
 
+function renderPointwiseText(text?: string, textColorClass = 'text-slate-700') {
+  if (!text) return null;
+  const lines = text
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  if (lines.length <= 1 && !text.trim().startsWith('•')) {
+    return <p className={`leading-relaxed ${textColorClass}`}>{text}</p>;
+  }
+
+  return (
+    <ul className={`space-y-1.5 list-disc list-inside ${textColorClass}`}>
+      {lines.map((line, idx) => (
+        <li key={idx} className="leading-relaxed">
+          {line.replace(/^[•\-*]\s*/, '')}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface ArticleDetailModalProps {
   article: Article | null;
   onClose: () => void;
   onToggleBookmark: (articleId: string) => void;
   onOpenSettings?: () => void;
+  onArticleUpdated?: (updated: Article) => void;
 }
 
 export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
   article,
   onClose,
   onToggleBookmark,
-  onOpenSettings
+  onOpenSettings,
+  onArticleUpdated
 }) => {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeTabSection, setActiveTabSection] = useState<'all' | 'prelims' | 'mains' | 'pyqs'>('all');
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isEnriching, setIsEnriching] = useState(false);
+  const [enrichError, setEnrichError] = useState<string | null>(null);
 
   if (!article) return null;
 
@@ -69,6 +96,27 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
       navigator.clipboard.writeText(article.canonicalUrl);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
+  const handleDeepEnrich = async () => {
+    setIsEnriching(true);
+    setEnrichError(null);
+    try {
+      const res = await fetch(`/api/articles/${article.id}`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success && data.article) {
+        onArticleUpdated?.(data.article);
+        if (!data.article.studyAnalysis?.modelVersion?.startsWith('Gemini AI')) {
+          setEnrichError('Gemini API key not configured or unavailable. Configure your key in AI Settings.');
+        }
+      } else {
+        setEnrichError(data.error || 'Failed to synthesize with Gemini AI.');
+      }
+    } catch (err: any) {
+      setEnrichError(err.message || 'Network error during Gemini AI synthesis.');
+    } finally {
+      setIsEnriching(false);
     }
   };
 
@@ -128,6 +176,16 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
 
           {/* Action Buttons */}
           <div className="flex items-center space-x-1.5 shrink-0">
+            <button
+              onClick={handleDeepEnrich}
+              disabled={isEnriching}
+              className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition cursor-pointer disabled:opacity-60"
+              title="Re-synthesize 9-point UPSC breakdown using Gemini AI"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isEnriching ? 'animate-spin' : ''}`} />
+              <span className="hidden md:inline">{isEnriching ? 'Synthesizing...' : 'Deep-Analyze AI'}</span>
+            </button>
+
             <button
               onClick={() => setIsChatOpen(!isChatOpen)}
               className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer shadow-2xs ${
@@ -221,6 +279,19 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
 
         {/* Scrollable Study Body */}
         <div className="overflow-y-auto p-4 sm:p-6 md:p-8 space-y-8 bg-paper-50/40">
+          {enrichError && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+              <span>{enrichError}</span>
+              {onOpenSettings && (
+                <button
+                  onClick={onOpenSettings}
+                  className="ml-3 px-2.5 py-1 bg-amber-800 text-white rounded-md font-semibold text-[11px] hover:bg-amber-900 cursor-pointer shrink-0"
+                >
+                  Open AI Settings
+                </button>
+              )}
+            </div>
+          )}
 
           {/* CROSS-DISCIPLINARY MULTI-SUBJECT CORRELATION MAP */}
           {classification.topicCorrelations && classification.topicCorrelations.length > 0 && (
@@ -257,9 +328,9 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                       <h4 className="font-bold text-sm text-white mb-1">
                         {tc.topic} {tc.subtopic ? `• ${tc.subtopic}` : ''}
                       </h4>
-                      <p className="text-xs text-slate-300 leading-relaxed mt-1">
-                        {tc.whyRelated}
-                      </p>
+                      <div className="text-xs leading-relaxed mt-1">
+                        {renderPointwiseText(tc.whyRelated, 'text-slate-300')}
+                      </div>
                     </div>
                     {tc.syllabusPhrase && (
                       <div className="mt-2.5 pt-2 border-t border-navy-800/80 text-[11px] text-teal-300/90 italic">
@@ -298,6 +369,12 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   <strong className="text-slate-900 font-semibold block mb-0.5">Where & When:</strong>
                   <span>{quickBrief?.whereWhen}</span>
                 </div>
+                {quickBrief?.immediateTrigger && (
+                  <div>
+                    <strong className="text-slate-900 font-semibold block mb-0.5">Immediate Trigger:</strong>
+                    <span>{quickBrief.immediateTrigger}</span>
+                  </div>
+                )}
                 <div>
                   <strong className="text-teal-900 font-semibold block mb-0.5">Why In UPSC Daily Edition:</strong>
                   <span className="text-teal-800">{quickBrief?.whyInEdition}</span>
@@ -315,26 +392,75 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   WHY IT MATTERS
                 </h3>
               </div>
-              <div className="space-y-3 text-sm text-slate-700">
+              <div className="space-y-4 text-sm text-slate-700">
                 <div>
-                  <h4 className="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-1">
-                    The Underlying Issue & Current Significance:
+                  <h4 className="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-1.5">
+                    The Underlying Structural Issue:
                   </h4>
-                  <p className="leading-relaxed">{whyItMatters?.underlyingIssue}</p>
+                  <div className="text-xs sm:text-sm">
+                    {renderPointwiseText(whyItMatters?.underlyingIssue, 'text-slate-700')}
+                  </div>
+                </div>
+                {whyItMatters?.currentSignificance && (
+                  <div className="bg-teal-50/50 p-3.5 rounded-lg border border-teal-100">
+                    <h4 className="font-semibold text-teal-950 text-xs uppercase tracking-wider mb-1.5">
+                      Current Significance for India &amp; UPSC CSE:
+                    </h4>
+                    <div className="text-xs sm:text-sm">
+                      {renderPointwiseText(whyItMatters.currentSignificance, 'text-teal-950')}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <h4 className="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-1.5">
+                    Fact vs. Analysis vs. Uncertainty:
+                  </h4>
+                  {whyItMatters?.factAnalysisUncertainty ? (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                      <div className="bg-emerald-50/50 p-3 rounded-lg border border-emerald-200">
+                        <span className="font-bold text-emerald-900 uppercase tracking-wider text-[10px] block mb-1">
+                          Reported Facts
+                        </span>
+                        <ul className="space-y-1 text-slate-700 list-disc list-inside">
+                          {whyItMatters.factAnalysisUncertainty.reportedFacts?.map((f, idx) => (
+                            <li key={idx} className="leading-relaxed">{f}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="bg-blue-50/50 p-3 rounded-lg border border-blue-200">
+                        <span className="font-bold text-blue-900 uppercase tracking-wider text-[10px] block mb-1">
+                          Analysis / Interpretation
+                        </span>
+                        <ul className="space-y-1 text-slate-700 list-disc list-inside">
+                          {whyItMatters.factAnalysisUncertainty.analysis?.map((a, idx) => (
+                            <li key={idx} className="leading-relaxed">{a}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="bg-amber-50/50 p-3 rounded-lg border border-amber-200">
+                        <span className="font-bold text-amber-900 uppercase tracking-wider text-[10px] block mb-1">
+                          Uncertain / Contested
+                        </span>
+                        <ul className="space-y-1 text-slate-700 list-disc list-inside">
+                          {whyItMatters.factAnalysisUncertainty.uncertainties?.map((u, idx) => (
+                            <li key={idx} className="leading-relaxed">{u}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="leading-relaxed bg-paper-50 p-3 rounded-lg border border-paper-200 text-xs">
+                      {renderPointwiseText(whyItMatters?.reportedFactVsAnalysis, 'text-slate-700')}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <h4 className="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-1">
-                    Distinguishing Reported Fact From Analysis:
+                    Context &amp; What Remains Uncertain:
                   </h4>
-                  <p className="leading-relaxed bg-paper-50 p-3 rounded-lg border border-paper-200 text-xs">
-                    {whyItMatters?.reportedFactVsAnalysis}
-                  </p>
-                </div>
-                <div>
-                  <h4 className="font-semibold text-slate-900 text-xs uppercase tracking-wider mb-1">
-                    Context & What Remains Uncertain:
-                  </h4>
-                  <p className="leading-relaxed text-xs text-slate-600">{whyItMatters?.uncertaintiesAndContext}</p>
+                  <div className="text-xs text-slate-600">
+                    {renderPointwiseText(whyItMatters?.uncertaintiesAndContext, 'text-slate-600')}
+                  </div>
                 </div>
               </div>
             </section>
@@ -367,6 +493,48 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                 </ul>
               </div>
 
+              {/* Institutional Status */}
+              {(prelimsReady?.institutionalStatus?.length ?? 0) > 0 && (
+                <div className="mb-4 bg-indigo-50/50 p-3.5 rounded-lg border border-indigo-200">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-950 mb-2">
+                    Institutional Status (Constitutional / Statutory / Regulatory):
+                  </h4>
+                  <ul className="space-y-1 text-xs text-slate-800 list-disc list-inside">
+                    {prelimsReady.institutionalStatus!.map((item, idx) => (
+                      <li key={idx} className="leading-relaxed">{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Data, Reports, Indices, Schemes & Maps */}
+              {(prelimsReady?.dataReportsIndices?.length ?? 0) > 0 && (
+                <div className="mb-4 bg-paper-50 p-3.5 rounded-lg border border-paper-200">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-navy-900 mb-2">
+                    Key Data, Reports, Indices, Schemes &amp; Maps:
+                  </h4>
+                  <ul className="space-y-1 text-xs text-slate-800 list-disc list-inside">
+                    {prelimsReady.dataReportsIndices!.map((item, idx) => (
+                      <li key={idx} className="leading-relaxed">{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* One-Liner MCQ Option Facts */}
+              {(prelimsReady?.oneLinerFacts?.length ?? 0) > 0 && (
+                <div className="mb-4 bg-emerald-50/40 p-3.5 rounded-lg border border-emerald-200">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-950 mb-2">
+                    One-Liner Prelims Option Hooks:
+                  </h4>
+                  <ul className="space-y-1 text-xs text-slate-800 list-disc list-inside">
+                    {prelimsReady.oneLinerFacts!.map((item, idx) => (
+                      <li key={idx} className="leading-relaxed">{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* Key Exam Facts */}
               <div className="mb-4 bg-teal-50/50 p-3.5 rounded-lg border border-teal-100">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-teal-900 mb-2">
@@ -378,6 +546,25 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   ))}
                 </ul>
               </div>
+
+              {/* Institutions, Statutes & Bodies */}
+              {prelimsReady?.institutionsOrLaws?.length > 0 && (
+                <div className="mb-4 bg-paper-50 p-3.5 rounded-lg border border-paper-200">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-navy-900 mb-2">
+                    Institutions, Statutes &amp; Regulatory Bodies:
+                  </h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {prelimsReady.institutionsOrLaws.map((inst, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-paper-300 text-slate-800"
+                      >
+                        {inst}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Common Confusions & Nuanced Distinctions */}
               {prelimsReady?.commonConfusions?.length > 0 && (
@@ -474,7 +661,50 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                         {mainsReady.answerFramework.conclusion}
                       </p>
                     </div>
+
+                    {(mainsReady.answerFramework.valueAddition?.length ?? 0) > 0 && (
+                      <div>
+                        <span className="font-bold text-indigo-900 block text-xs uppercase mb-0.5">
+                          Value Addition (Committees, Best Practices &amp; Data):
+                        </span>
+                        <ul className="space-y-1 bg-indigo-50/40 p-3 rounded border border-indigo-200 text-xs list-disc list-inside text-indigo-950">
+                          {mainsReady.answerFramework.valueAddition!.map((va, vIdx) => (
+                            <li key={vIdx} className="leading-relaxed">{va}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
+                </div>
+              )}
+
+              {/* Stakeholder Impacts & Actionable Way Forward Points */}
+              {((mainsReady?.stakeholderImpacts?.length ?? 0) > 0 || (mainsReady?.practicalWayForward?.length ?? 0) > 0) && (
+                <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {mainsReady?.stakeholderImpacts?.length > 0 && (
+                    <div className="bg-paper-50 p-3.5 rounded-lg border border-paper-200">
+                      <h5 className="font-bold text-xs text-navy-900 uppercase tracking-wider mb-1.5">
+                        Stakeholder Impact Matrix
+                      </h5>
+                      <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside">
+                        {mainsReady.stakeholderImpacts.map((imp, iIdx) => (
+                          <li key={iIdx} className="leading-relaxed">{imp}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {mainsReady?.practicalWayForward?.length > 0 && (
+                    <div className="bg-teal-50/40 p-3.5 rounded-lg border border-teal-200">
+                      <h5 className="font-bold text-xs text-teal-900 uppercase tracking-wider mb-1.5">
+                        Policy &amp; Institutional Recommendations
+                      </h5>
+                      <ul className="space-y-1 text-xs text-teal-950 list-disc list-inside">
+                        {mainsReady.practicalWayForward.map((rec, rIdx) => (
+                          <li key={rIdx} className="leading-relaxed">{rec}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -712,6 +942,19 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
             {quickRevision?.keyCaveat && (
               <div className="mt-3 text-xs text-amber-900 bg-amber-100/70 p-2.5 rounded-lg border border-amber-300">
                 <strong>Key Caveat:</strong> {quickRevision.keyCaveat}
+              </div>
+            )}
+
+            {(quickRevision?.bulletRecap?.length ?? 0) > 0 && (
+              <div className="mt-3 bg-white p-3.5 rounded-lg border border-amber-200 text-xs text-slate-800">
+                <strong className="block text-navy-950 font-bold uppercase tracking-wider text-[11px] mb-1.5">
+                  60–90 Second Revision Bullets:
+                </strong>
+                <ul className="space-y-1 list-disc list-inside">
+                  {quickRevision.bulletRecap!.map((bullet, bIdx) => (
+                    <li key={bIdx} className="leading-relaxed">{bullet}</li>
+                  ))}
+                </ul>
               </div>
             )}
           </section>

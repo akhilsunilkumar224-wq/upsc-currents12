@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
       stage,
       paper,
       searchQuery,
-      onlyBookmarked
+      onlyBookmarked,
+      language: 'en'
     });
 
     return NextResponse.json({

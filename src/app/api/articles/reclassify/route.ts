@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     // If an API key is supplied in the request body, test and save it first
     if (body.geminiApiKey !== undefined) {
       const trimmedKey = body.geminiApiKey.trim();
-      let activeModel = body.modelName || 'gemini-2.0-flash';
+      let activeModel = body.modelName || 'gemini-2.5-pro';
       if (trimmedKey.length > 0) {
         const testResult = await testGeminiApiKey(trimmedKey, activeModel);
         if (!testResult.valid) {
@@ -77,7 +77,7 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ success: false, message: 'Please enter a Gemini API Key first.' });
       }
 
-      const test = await testGeminiApiKey(keyToTest, body.modelName || 'gemini-2.0-flash');
+      const test = await testGeminiApiKey(keyToTest, body.modelName || 'gemini-2.5-pro');
       if (test.valid && test.suggestedModel) {
         saveClassifierConfig({
           modelName: test.suggestedModel

@@ -1,7 +1,20 @@
 // Advanced Multi-Subject Recognition, Correlation & Dynamic 9-Point Study Generation Engine
-import { SubjectType, GSPaperType, StageType, SubjectCorrelation, PrelimsNotes, AnswerFramework, EssayAngle, QuickRevisionRecap } from '../types';
-import { getClassifierConfig, saveClassifierConfig } from './settings';
-import { listAvailableGeminiModels } from './gemini-classifier';
+import {
+  SubjectType,
+  GSPaperType,
+  StageType,
+  SubjectCorrelation,
+  PrelimsNotes,
+  AnswerFramework,
+  EssayAngle,
+  QuickRevisionRecap,
+  FactAnalysisUncertainty,
+  StaticBookMapping,
+  PreviousQuestion
+} from '../types';
+import { getClassifierConfig } from './settings';
+
+export const DEEP_STUDY_PROMPT_VERSION = 'upsc-deep-9pt-v4';
 
 export interface MultiSubjectAnalysisResult {
   isUPSCRelevant: boolean;
@@ -26,12 +39,14 @@ export interface MultiSubjectAnalysisResult {
     whatHappened: string;
     whoAffected: string;
     whereWhen: string;
+    immediateTrigger?: string;
     whyInEdition: string;
   };
   whyItMatters: {
     underlyingIssue: string;
     currentSignificance: string;
     reportedFactVsAnalysis: string;
+    factAnalysisUncertainty?: FactAnalysisUncertainty;
     uncertaintiesAndContext: string;
   };
   prelimsNotes: PrelimsNotes;
@@ -44,123 +59,223 @@ export interface MultiSubjectAnalysisResult {
     practicalWayForward: string[];
   };
   essayConnection?: EssayAngle;
+  staticBookSuggestions?: Omit<StaticBookMapping, 'id' | 'articleId'>[];
+  pyqInsights?: Omit<PreviousQuestion, 'id' | 'articleId'>[];
   quickRevision: QuickRevisionRecap;
   classifierUsed: string;
 }
 
 const MULTI_SUBJECT_GEMINI_PROMPT = `
-You are a senior UPSC CSE Academic Director and Syllabus Specialist.
-Your mission is to perform in-depth multi-subject correlation for current news articles and produce a complete 9-point study breakdown.
+You are a senior UPSC Civil Services Examination (CSE) Academic Director, Topper Mentor, and Syllabus Specialist.
+Your mission is to transform a daily news article into a hyper-specific, exam-ready, verified 9-point UPSC CSE study breakdown so an aspirant does NOT need to consult any other source for this topic.
 
-KEY UPSC CORRELATION MANDATE:
-UPSC CSE questions are frequently multi-disciplinary. A single news article may correlate with multiple UPSC subjects and General Studies papers simultaneously:
-- An article discussing digital governance, AI surveillance, or data protection correlates with BOTH 'Polity & Governance' (GS II - Fundamental Rights/Article 21, Data Protection Board, Regulatory Law) AND 'Science & Technology' (GS III - AI algorithms, cybersecurity, compute infrastructure).
-- An article discussing Zila Panchayat administration, rural local bodies, or public welfare delivery correlates with 'Polity & Governance' (GS II - 73rd/74th Amendments, Devolution of Powers) and 'Social Justice' (GS II - Rural welfare delivery). (Zila Panchayat is PURELY Policy & Governance; it is NEVER Science & Technology).
-- An article discussing bilateral border talks or historic treaties with Nepal, Bangladesh, or Sri Lanka correlates with BOTH 'International Relations' (GS II) AND 'History' (GS I).
-- An article on electric vehicle subsidies or green hydrogen correlates with 'Economy' (GS III - fiscal subsidies, industrial manufacturing), 'Environment & Ecology' (GS III - decarbonization, Net Zero 2070), AND 'Science & Technology' (GS III - fuel cell electrochemistry).
-- An article on caste census or demographic shifts correlates with 'Polity & Governance' (GS II - constitutional affirmative action, Articles 15/16) AND 'Society' (GS I - social stratification, caste dynamics).
-- An article on civil servant conduct, judicial transparency, or police corruption correlates with 'Polity & Governance' (GS II) AND 'Ethics' (GS IV - probity in governance, conflict of interest).
+ABSOLUTE ANTI-VAGUENESS & PRECISION RULES:
+1. NEVER write generic filler such as "relevant administrative bodies", "sector stakeholders", "cross-disciplinary development", "structural development", "standard reference guide", "key factual points", or "important for GS answers".
+2. ALWAYS name the exact Constitutional Articles, Schedules, Amendments, Statutes/Acts/Sections, Ministries, Statutory/Regulatory Bodies (e.g., RBI, SEBI, NGT, ECI, CAQM, NHRC), Supreme Court judgments, Committees/Commissions (e.g., Sarkaria, Punchhi, 2nd ARC, NK Singh), Treaties, or Scientific/Economic mechanisms involved.
+3. POINT-WISE CLARITY WITHOUT INFORMATION BOMBING:
+   - Keep every explanation crisp, high-yield, and structured in clear points or tight 1-2 line statements.
+   - Where a field is a string (e.g., underlyingIssue, currentSignificance, whyRelated, whoAffected), use concise bullet-like lines separated by newlines (using "• ") if there are multiple distinct points, so it is scannable and never a dense wall of text.
+4. VERIFICATION & HONESTY:
+   - Ground factual claims in the provided article and verified constitutional/statutory/institutional facts.
+   - If a detail (like final notification date, pending court verdict, or exact fiscal outlay) is not yet decided or not in the excerpt, explicitly state what is unconfirmed under "uncertaintiesAndContext".
+   - Never fabricate verbatim UPSC PYQ quotes; for PYQ linkages, cite actual UPSC Prelims/Mains PYQ themes and years accurately as paraphrased thematic linkages ("paraphrased").
 
-INSTRUCTIONS:
-1. Identify ALL UPSC subjects that are legitimately discussed or correlated (1, 2, 3, or more subjects).
-2. Choose one dominant subject as 'primarySubject', and list all other connected subjects in 'correlatedSubjects'.
-3. For each correlated subject, identify the connected GS Paper, specific topic, subtopic, and why it is related.
-4. Synthesize the complete 9-point study template combining insights from ALL identified subjects.
+CRITICAL SUBJECT CLASSIFICATION BOUNDARIES:
+- Panchayati Raj, 73rd/74th Amendments, Zila Panchayat/Parishad, Gram Sabha, Municipalities, Local Self-Government, Centre-State/Governor/Parliament/Judiciary/ECI/CAG -> STRICTLY "Polity & Governance" (GS II), NEVER Science & Technology.
+- Banking, RBI, MPC, Repo, VRR, G-Secs, NBFCs, Fiscal Policy, Inflation, Trade, Agriculture Subsidies, Infrastructure -> "Economy" (GS III).
+- Science & Technology (GS III) -> ONLY genuine S&T (ISRO, space, semiconductors, foundational AI/compute, quantum, biotech/CRISPR, defence hardware).
+- Identify ALL legitimately correlated UPSC subjects (usually 2 to 4) and explain the EXACT mechanism of linkage for each.
 
-RETURN STRICT VALID JSON adhering exactly to this structure:
+SECTION-BY-SECTION DEPTH & QUALITY GATES:
+- Classification & Priority:
+  * Set primarySubject, secondarySubjects, correlatedSubjects, papers, and crisp searchable tags (e.g., "Polity–Local Governance", "Environment–Climate Finance").
+  * Flag exam priority via stage ("Prelims" for fact/concept-heavy, "Mains" for analytical/editorial-heavy, or "Prelims & Mains" for dual-utility) and explain why in importanceReason.
+- topicCorrelations (Cross-Disciplinary Syllabus Correlation Map):
+  * For EACH correlated subject (e.g., GS2 IR + GS3 Security + GS1 Geography), specify exact GS Paper, specific UPSC topic & subtopic, exact official UPSC syllabus phrase, and a precise "whyRelated" explaining HOW the article triggers that subject's static/current concepts and WHY UPSC links them.
+- quickBrief (5-7 lines max across fields — zero fluff):
+  * factualSummary: 2-3 crisp sentences with concrete actors, figures, provisions, and outcome.
+  * whatHappened: Exact policy/judicial/economic/diplomatic action taken.
+  * whoAffected: Name the exact Ministries, Regulators, Constitutional/Statutory bodies, States/UTs, and specific citizen/sector cohorts impacted.
+  * whereWhen: Exact jurisdiction/geography and date/timeline.
+  * immediateTrigger: Immediate cause or trigger behind this news event.
+  * whyInEdition: Exact UPSC Prelims/Mains exam trigger — what static topic or recurring UPSC theme this updates.
+- whyItMatters (Structural Issue + Significance for India & UPSC + Fact/Analysis/Uncertainty):
+  * underlyingIssue: 2-3 crisp "• " points identifying the specific deeper governance, constitutional, economic, social, environmental, or institutional issue (e.g., "exposes gaps in Concurrent List implementation and state capacity under Article 246" rather than "important for federalism").
+  * currentSignificance: 2-3 crisp "• " points explaining India's stake and exact UPSC exam utility.
+  * reportedFactVsAnalysis: Clearly distinguish "Verified Fact:" vs "UPSC Analysis:".
+  * factAnalysisUncertainty: Explicitly separate into three arrays:
+    - reportedFacts: 2-3 concrete facts directly reported/notified.
+    - analysis: 2-3 analytical/policy interpretations.
+    - uncertainties: 1-3 aspects that remain uncertain, contested, or pending official notification/verdict.
+  * uncertaintiesAndContext: Specific pending challenges, implementation gaps, or upcoming milestones.
+- prelimsNotes (Prelims Ready):
+  * staticConcepts: 4-5 high-yield points naming exact Constitutional Articles/Parts/Schedules, Acts, Doctrines, or mechanisms.
+  * institutionalStatus: 2-4 crisp points specifying whether key bodies are Constitutional / Statutory / Executive, Regulatory vs Advisory, composition, powers, and any recent changes.
+  * dataReportsIndices: 2-4 verifiable items covering key data, reports, indices, schemes, maps, species, places, or personalities mentioned.
+  * oneLinerFacts: 3-4 crisp one-liner facts that can appear directly as UPSC Prelims MCQ options.
+  * keyFacts: 3-4 verifiable Prelims facts (nodal ministry, statutory status, treaty/grouping membership).
+  * institutionsOrLaws: Exact names of the Acts, Rules, Articles, Treaties, and Bodies involved.
+  * commonConfusions: 3-4 classic UPSC Prelims elimination traps (e.g., "Trap: X is a statutory body under Act Y, NOT a constitutional body").
+- mainsReady (Mains Study):
+  * dimensions: 3-4 distinct analytical dimensions (select relevant ones from Constitutional/Legal, Institutional, Economic, Social, Environmental, International, Ethical, Way Forward), each with 2-3 specific points.
+  * answerFramework:
+    - introduction: Context + thesis (definition / Article / data hook).
+    - bodyPoints: 4-5 structured arguments covering 2-4 dimensions with examples/data (use bolded sub-themes like "Structural Bottleneck: ...").
+    - practicalWayForward: Actionable institutional/committee-backed way forward.
+    - conclusion: Balanced and forward-looking conclusion.
+    - valueAddition: 3-4 concrete value-addition points (committees like Sarkaria/Punchhi/2nd ARC, international/state best practices, key data/indices).
+  * stakeholderImpacts: 3-4 specific impact points.
+  * practicalWayForward: 3-4 actionable policy recommendations.
+- essayConnection: Only when a genuine philosophical/structural theme exists; provide broaderTheme, thesisStatement, 3 concrete essay angles, and 4 dimensions.
+- staticBookSuggestions: 2-3 exact standard UPSC book / NCERT pointers (e.g., "Indian Polity by M. Laxmikanth", "Indian Economy by Ramesh Singh", "Spectrum Modern India", "NCERT Class XI Indian Constitution at Work", "Economic Survey", "PMF IAS Environment") with exact chapterTitle, topicTitle, and concise revision notes.
+- pyqInsights: 2-4 most relevant UPSC CSE Prelims or Mains PYQ themes (with accurate year, stage, paper, paraphrased questionText/theme, and exact relatedWhy explaining how this current issue updates or extends that PYQ).
+- quickRevision:
+  * bulletRecap: 6-10 crisp bullet/flowchart-style points that a student can re-read in 60-90 seconds.
+  * Plus crisp 1-line exam hooks for coreIssue, staticLink, prelimsTakeaway, mainsAngle, and keyCaveat.
+
+RETURN STRICT VALID JSON adhering to this schema:
 {
   "isUPSCRelevant": true,
   "primarySubject": "Polity & Governance",
-  "secondarySubjects": ["Science & Technology"],
-  "correlatedSubjects": ["Polity & Governance", "Science & Technology"],
+  "secondarySubjects": ["Economy"],
+  "correlatedSubjects": ["Polity & Governance", "Economy"],
   "papers": ["GS II", "GS III"],
   "topic": "Concise main topic",
-  "subtopic": "Concise subtopic",
+  "subtopic": "Concise specific subtopic",
   "stage": "Prelims & Mains",
   "paper": "GS II",
-  "syllabusCodes": ["GS2-CONST-FRAMEWORK", "GS3-SCIENCE-TECH"],
-  "officialSyllabusPhrase": "Official UPSC syllabus phrase covering the main dimension",
-  "syllabusConnectionExplanation": "Explanation of how the article bridges the correlated subjects",
+  "syllabusCodes": ["GS2-LOCAL-GOV", "GS3-ECON-GROWTH"],
+  "officialSyllabusPhrase": "Exact official UPSC syllabus phrase",
+  "syllabusConnectionExplanation": "Precise explanation of how this article bridges the correlated subjects",
   "importanceScore": 4,
-  "importanceReason": "Why this multi-subject topic is important for Prelims and Mains",
-  "tags": ["Tag1", "Tag2", "Tag3"],
-  "rationale": "Multi-disciplinary correlation rationale",
+  "importanceReason": "Specific Prelims + Mains exam utility (flagging Prelims-heavy vs Mains-heavy)",
+  "tags": ["Polity-Local Governance", "GS2", "73rd Amendment", "Fiscal Federalism"],
+  "rationale": "Exact classification rationale",
   "topicCorrelations": [
     {
       "subject": "Polity & Governance",
       "paper": "GS II",
-      "topic": "Topic under Polity",
-      "subtopic": "Subtopic under Polity",
-      "syllabusCode": "GS2-LOCAL-GOV",
-      "syllabusPhrase": "Official phrase",
-      "whyRelated": "Detailed explanation of the Polity connection"
-    },
-    {
-      "subject": "Science & Technology",
-      "paper": "GS III",
-      "topic": "Topic under S&T",
-      "subtopic": "Subtopic under S&T",
-      "syllabusCode": "GS3-SCIENCE-TECH",
-      "syllabusPhrase": "Official phrase",
-      "whyRelated": "Detailed explanation of the S&T connection"
+      "topic": "Specific UPSC Topic",
+      "subtopic": "Specific Subtopic",
+      "syllabusCode": "GS2-...",
+      "syllabusPhrase": "Official UPSC syllabus phrase",
+      "whyRelated": "• Link Mechanism: ...\n• Exam Angle: ..."
     }
   ],
   "quickBrief": {
-    "factualSummary": "Concise factual summary",
-    "whatHappened": "What happened",
-    "whoAffected": "Who is affected",
-    "whereWhen": "Where and when",
-    "whyInEdition": "Why relevant for daily edition"
+    "factualSummary": "...",
+    "whatHappened": "...",
+    "whoAffected": "...",
+    "whereWhen": "...",
+    "immediateTrigger": "...",
+    "whyInEdition": "..."
   },
   "whyItMatters": {
-    "underlyingIssue": "Underlying structural issue",
-    "currentSignificance": "Current significance across the correlated subjects",
-    "reportedFactVsAnalysis": "Fact vs editorial analysis",
-    "uncertaintiesAndContext": "Context and uncertainties"
+    "underlyingIssue": "• ...\n• ...",
+    "currentSignificance": "• ...\n• ...",
+    "reportedFactVsAnalysis": "Verified Fact: ... | UPSC Analysis: ...",
+    "factAnalysisUncertainty": {
+      "reportedFacts": ["...", "..."],
+      "analysis": ["...", "..."],
+      "uncertainties": ["..."]
+    },
+    "uncertaintiesAndContext": "..."
   },
   "prelimsNotes": {
-    "staticConcepts": ["Concept from Subject 1", "Concept from Subject 2", "Constitutional/Legal concept"],
-    "keyFacts": ["Key exam fact 1", "Key exam fact 2"],
-    "institutionsOrLaws": ["Institution / Statute 1", "Institution / Statute 2"],
-    "commonConfusions": ["Common exam trap or close distinction"]
+    "staticConcepts": ["..."],
+    "institutionalStatus": ["..."],
+    "dataReportsIndices": ["..."],
+    "oneLinerFacts": ["..."],
+    "keyFacts": ["..."],
+    "institutionsOrLaws": ["..."],
+    "commonConfusions": ["Trap: ..."]
   },
   "mainsReady": {
     "gsPaper": "GS II",
-    "syllabusHeading": "Governance, Technology & Policy Intersections",
+    "syllabusHeading": "...",
     "dimensions": [
-      { "dimension": "Polity & Governance Dimension", "points": ["Point A", "Point B"] },
-      { "dimension": "Technological & Scientific Dimension", "points": ["Point C", "Point D"] },
-      { "dimension": "Socio-Economic & Federal Dimension", "points": ["Point E", "Point F"] }
+      { "dimension": "Constitutional & Legal", "points": ["...", "..."] }
     ],
     "answerFramework": {
-      "introduction": "Introductory hook defining the issue across the connected papers",
-      "bodyPoints": ["Body point 1", "Body point 2", "Body point 3"],
-      "practicalWayForward": "Holistic way forward addressing policy, legal, and operational angles",
-      "conclusion": "Forward-looking conclusion",
+      "introduction": "...",
+      "bodyPoints": ["...", "...", "...", "..."],
+      "practicalWayForward": "...",
+      "conclusion": "...",
+      "valueAddition": ["Committee/Best Practice/Data 1", "Committee/Best Practice/Data 2"],
       "suggestedWordLimit": "250 words",
       "suggestedTime": "15 minutes"
     },
-    "stakeholderImpacts": ["Impact on Citizens", "Impact on Administration", "Impact on Industry/Institutions"],
-    "practicalWayForward": ["Recommendation 1", "Recommendation 2", "Recommendation 3"]
+    "stakeholderImpacts": ["..."],
+    "practicalWayForward": ["..."]
   },
   "essayConnection": {
-    "broaderTheme": "Interdisciplinary Theme Title",
-    "angles": ["Essay angle 1", "Essay angle 2"],
-    "thesisStatement": "Philosophical and practical thesis statement",
-    "dimensions": ["Ethical", "Democratic", "Technological", "Human-centric"]
+    "broaderTheme": "...",
+    "angles": ["...", "...", "..."],
+    "thesisStatement": "...",
+    "dimensions": ["Constitutional", "Economic", "Social", "Ethical"]
   },
+  "staticBookSuggestions": [
+    {
+      "resourceName": "Indian Polity by M. Laxmikanth",
+      "edition": "7th Edition",
+      "chapterNumber": 39,
+      "chapterTitle": "Panchayati Raj",
+      "topicTitle": "73rd Amendment, Article 243G & State Finance Commission",
+      "verified": true,
+      "verificationSource": "Standard UPSC Curriculum Mapping",
+      "verificationStatusText": "Revise Ch. 39 (Panchayati Raj) & Art. 243G-243I",
+      "confidence": "verified",
+      "notes": "Focus on 11th Schedule subjects and devolution of 3Fs (Funds, Functions, Functionaries)."
+    }
+  ],
+  "pyqInsights": [
+    {
+      "examAuthority": "UPSC",
+      "examName": "Civil Services Examination",
+      "year": 2023,
+      "stage": "Mains",
+      "paper": "GS Paper II",
+      "topic": "...",
+      "questionText": "Paraphrased UPSC PYQ theme...",
+      "exactOrParaphrased": "paraphrased",
+      "sourceReference": "UPSC CSE Mains 2023 GS Paper II (Thematic PYQ Linkage)",
+      "rightsStatus": "Thematic Reference to Official Public Examination Record",
+      "relatedWhy": "How this current affair extends the 2023 PYQ...",
+      "matchStrength": "Closely related"
+    }
+  ],
   "quickRevision": {
-    "coreIssue": "Core takeaway",
-    "staticLink": "Static textbook reference",
-    "prelimsTakeaway": "Key Prelims memory hook",
-    "mainsAngle": "Key Mains argument",
-    "keyCaveat": "Nuance to keep in mind"
+    "coreIssue": "...",
+    "staticLink": "...",
+    "prelimsTakeaway": "...",
+    "mainsAngle": "...",
+    "keyCaveat": "...",
+    "bulletRecap": [
+      "Trigger: ...",
+      "Core Provision / Mechanism: ...",
+      "Static Link: ...",
+      "Prelims Hook: ...",
+      "Mains Dimension: ...",
+      "Way Forward: ..."
+    ]
   }
 }
 `;
 
 /**
- * Executes multi-subject correlation with Google Gemini API
+ * Strips markdown JSON fences if present and parses JSON safely
+ */
+function parseGeminiJson(rawText: string): any {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
+/**
+ * Executes multi-subject correlation and deep 9-point synthesis with Google Gemini API
  */
 async function analyzeWithGeminiMultiSubject(
   title: string,
@@ -169,7 +284,7 @@ async function analyzeWithGeminiMultiSubject(
   apiKey: string,
   modelName: string
 ): Promise<MultiSubjectAnalysisResult | null> {
-  let activeModel = modelName.replace(/^models\//, '');
+  const requestedModel = (modelName || 'gemini-2.5-pro').replace(/^models\//, '');
   const cleanKey = apiKey.trim();
 
   const userPrompt = `
@@ -178,10 +293,10 @@ Publisher/Source: ${publisher}
 Article Text / Excerpt:
 ${excerpt}
 
-Analyze this article, identify all correlated UPSC subjects, and generate the complete 9-point study breakdown in strict JSON format.
+Generate the complete, hyper-specific, point-wise 9-point UPSC CSE study breakdown in strict valid JSON format. Do not use vague filler phrases.
 `;
 
-  const makeApiCall = async (model: string, timeoutMs: number = 4500) => {
+  const makeApiCall = async (model: string, timeoutMs: number = 45000) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -196,6 +311,7 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
           systemInstruction: { parts: [{ text: MULTI_SUBJECT_GEMINI_PROMPT }] },
           generationConfig: {
             temperature: 0.15,
+            maxOutputTokens: 8192,
             responseMimeType: 'application/json'
           }
         })
@@ -209,18 +325,31 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
   };
 
   try {
-    let response = await makeApiCall(activeModel, 4500);
+    const modelChain = Array.from(new Set([
+      requestedModel,
+      'gemini-2.5-flash',
+      'gemini-flash-latest',
+      'gemini-flash-lite-latest'
+    ]));
 
-    // If call failed, timed out, or returned 404/503/429, try gemini-flash-lite-latest once
-    if (!response || !response.ok) {
-      if (activeModel !== 'gemini-flash-lite-latest') {
-        activeModel = 'gemini-flash-lite-latest';
-        response = await makeApiCall('gemini-flash-lite-latest', 3500);
+    let response: Response | null = null;
+    let usedModel = requestedModel;
+
+    for (const candidateModel of modelChain) {
+      const timeoutMs = candidateModel.includes('pro') ? 45000 : 30000;
+      const attempt = await makeApiCall(candidateModel, timeoutMs);
+      if (attempt && attempt.ok) {
+        response = attempt;
+        usedModel = candidateModel;
+        break;
+      }
+      if (attempt && !attempt.ok) {
+        const errSnippet = await attempt.text().catch(() => '');
+        console.warn(`Gemini model ${candidateModel} returned HTTP ${attempt.status}: ${errSnippet.slice(0, 200)}`);
       }
     }
 
     if (!response || !response.ok) {
-      // Fallback gracefully to semantic graph engine without delay
       return null;
     }
 
@@ -228,7 +357,7 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
     const outputText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!outputText) return null;
 
-    const parsed = JSON.parse(outputText);
+    const parsed = parseGeminiJson(outputText);
 
     // Normalize correlated subjects
     const correlatedSubjects: SubjectType[] = Array.isArray(parsed.correlatedSubjects) && parsed.correlatedSubjects.length > 0
@@ -253,22 +382,22 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
       syllabusCodes: Array.isArray(parsed.syllabusCodes) ? parsed.syllabusCodes : ['GS2-GOV-SCHEMES'],
       officialSyllabusPhrase: parsed.officialSyllabusPhrase || 'Government policies and interventions for development',
       syllabusConnectionExplanation: parsed.syllabusConnectionExplanation || 'Connects across multiple General Studies areas.',
-      importanceScore: Math.min(5, Math.max(1, Number(parsed.importanceScore) || 3)),
+      importanceScore: Math.min(5, Math.max(1, Number(parsed.importanceScore) || 4)),
       importanceReason: parsed.importanceReason || 'High cross-cutting value for UPSC CSE preparation.',
       tags: Array.isArray(parsed.tags) ? parsed.tags : ['UPSC CSE'],
       rationale: parsed.rationale || 'Inter-disciplinary correlation generated by Gemini AI.',
       quickBrief: parsed.quickBrief || {
         factualSummary: excerpt || title,
         whatHappened: title,
-        whoAffected: 'Stakeholders and administration',
+        whoAffected: `Directly involves ${publisher} and targeted policy/statutory institutions.`,
         whereWhen: publisher,
-        whyInEdition: 'Multi-subject UPSC relevance'
+        whyInEdition: 'Updates core UPSC Prelims & Mains syllabus themes.'
       },
       whyItMatters: parsed.whyItMatters || {
-        underlyingIssue: 'Structural development across policy and governance.',
-        currentSignificance: 'Contemporary significance for GS answers.',
+        underlyingIssue: `Core structural and institutional issue highlighted in "${title}".`,
+        currentSignificance: 'Directly informs contemporary GS Mains answer writing and Prelims conceptual clarity.',
         reportedFactVsAnalysis: 'Sourced reporting verified against syllabus concepts.',
-        uncertaintiesAndContext: 'Subsequent developments to follow.'
+        uncertaintiesAndContext: 'Subsequent official notifications and implementation data to follow.'
       },
       prelimsNotes: parsed.prelimsNotes || {
         staticConcepts: ['Key constitutional/statutory concepts'],
@@ -292,6 +421,8 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
         practicalWayForward: ['Enhance administrative capacity', 'Strengthen regulatory oversight']
       },
       essayConnection: parsed.essayConnection,
+      staticBookSuggestions: Array.isArray(parsed.staticBookSuggestions) ? parsed.staticBookSuggestions : undefined,
+      pyqInsights: Array.isArray(parsed.pyqInsights) ? parsed.pyqInsights : undefined,
       quickRevision: parsed.quickRevision || {
         coreIssue: title,
         staticLink: 'Standard General Studies Reference',
@@ -299,7 +430,7 @@ Analyze this article, identify all correlated UPSC subjects, and generate the co
         mainsAngle: `Cross-cutting case study for ${papers.join(' & ')}.`,
         keyCaveat: 'Keep track of subsequent notifications.'
       },
-      classifierUsed: `Gemini AI (${modelName})`
+      classifierUsed: `Gemini AI (${usedModel})`
     };
   } catch (err: any) {
     console.error('Gemini Multi-Subject analysis exception:', err.message || err);
@@ -542,16 +673,25 @@ function analyzeWithLocalSemanticGraph(
       whatHappened: title,
       whoAffected: 'Relevant administrative bodies, sector stakeholders, and citizen beneficiaries.',
       whereWhen: `Reported via ${publisher}.`,
+      immediateTrigger: `Recent policy or institutional development reported by ${publisher}.`,
       whyInEdition: `Cross-disciplinary development linking ${uniqueSubjects.join(' and ')}.`
     },
     whyItMatters: {
       underlyingIssue: `Structural development intersecting ${uniqueSubjects.join(' and ')}.`,
       currentSignificance: 'Provides contemporary empirical evidence for multi-dimensional Mains answers.',
       reportedFactVsAnalysis: `Factual reporting sourced from ${publisher}. Multi-subject mapping generated via Semantic Graph.`,
+      factAnalysisUncertainty: {
+        reportedFacts: [`Reported by ${publisher}: ${title}`],
+        analysis: [`Intersects ${uniqueSubjects.join(' and ')} (${papers.join(', ')}).`],
+        uncertainties: ['Subsequent official notifications or implementation guidelines may follow.']
+      },
       uncertaintiesAndContext: 'Policy directives, institutional guidelines, or regulatory notifications may follow.'
     },
     prelimsNotes: {
       staticConcepts,
+      institutionalStatus: ['Verify whether the nodal authority is Constitutional, Statutory, or Executive.'],
+      dataReportsIndices: [`Source: ${publisher}`],
+      oneLinerFacts: [`${title} — relevant to ${uniqueSubjects.join(' & ')}.`],
       keyFacts: [
         `Published by: ${publisher}.`,
         `Correlated UPSC Subjects: ${uniqueSubjects.join(', ')}.`,
@@ -575,6 +715,10 @@ function analyzeWithLocalSemanticGraph(
         ],
         practicalWayForward: 'Strengthen inter-departmental synergy, transparent digital monitoring, and capacity building.',
         conclusion: 'Conclude with a balanced perspective aligned with constitutional ethos and sustainable development.',
+        valueAddition: [
+          `Link to ${primaryCluster.syllabusCode} (${primaryCluster.officialPhrase}).`,
+          'Cite relevant committee recommendations and measurable governance outcomes.'
+        ],
         suggestedWordLimit: '250 words',
         suggestedTime: '15 minutes'
       },
@@ -598,7 +742,15 @@ function analyzeWithLocalSemanticGraph(
       staticLink: staticConcepts[0] || 'Standard Reference Guide',
       prelimsTakeaway: `Key topic linking ${uniqueSubjects.join(' + ')}; review statutory and constitutional provisions.`,
       mainsAngle: `Use as a contemporary multi-disciplinary case study for ${papers.join(' & ')}.`,
-      keyCaveat: 'Keep track of subsequent administrative notifications.'
+      keyCaveat: 'Keep track of subsequent administrative notifications.',
+      bulletRecap: [
+        `Event: ${title}`,
+        `Primary Paper & Subject: ${primaryPaper} — ${primarySubject}`,
+        `Correlated Domains: ${uniqueSubjects.join(', ')}`,
+        `Static Link: ${staticConcepts[0] || primaryCluster.defaultTopic}`,
+        `Mains Focus: ${primaryCluster.defaultSubtopic}`,
+        `Caveat: Track follow-up official gazette/regulatory notifications.`
+      ]
     },
     classifierUsed: 'Advanced Multi-Subject Semantic Graph Engine'
   };

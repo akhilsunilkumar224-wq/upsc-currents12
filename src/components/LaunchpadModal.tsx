@@ -31,11 +31,12 @@ export const LaunchpadModal: React.FC<LaunchpadModalProps> = ({
 }) => {
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('gemini-flash-lite-latest');
+  const [selectedModel, setSelectedModel] = useState('gemini-2.5-pro');
   const [availableModels, setAvailableModels] = useState<string[]>([
-    'gemini-flash-lite-latest',
-    'gemini-3.8-flash',
-    'gemini-flash-latest'
+    'gemini-2.5-pro',
+    'gemini-2.5-flash',
+    'gemini-flash-latest',
+    'gemini-flash-lite-latest'
   ]);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ valid: boolean; message: string } | null>(null);
@@ -149,19 +150,36 @@ export const LaunchpadModal: React.FC<LaunchpadModalProps> = ({
         throw new Error(saveData.message || 'Failed to save Gemini credentials.');
       }
 
-      // Step 2: Fetch and dynamically classify real-time feeds with bounded 4s timeout
-      setLaunchStep('Ingesting live primary sources and classifying in real time...');
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      // Step 2: Fetch and dynamically classify real-time feeds (20s bounded timeout)
+      setLaunchStep('Ingesting live primary sources and synthesizing 9-point UPSC notes...');
+      const ingestController = new AbortController();
+      const ingestTimeout = setTimeout(() => ingestController.abort(), 20000);
       try {
-        await fetch('/api/ingest', { method: 'POST', signal: controller.signal });
+        await fetch('/api/ingest', { method: 'POST', signal: ingestController.signal });
       } catch (e) {
-        // Ingestion proceeds in background or gracefully resolves
+        // Ingestion proceeds or resolves gracefully
       } finally {
-        clearTimeout(timeoutId);
+        clearTimeout(ingestTimeout);
       }
 
-      // Step 3: Done!
+      // Step 3: Deep-enrich existing edition articles with Gemini AI 9-point synthesis
+      setLaunchStep('Enriching Study 9-Point Breakdowns across the edition...');
+      const reclassifyController = new AbortController();
+      const reclassifyTimeout = setTimeout(() => reclassifyController.abort(), 45000);
+      try {
+        await fetch('/api/articles/reclassify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: reclassifyController.signal,
+          body: JSON.stringify({ modelName: selectedModel })
+        });
+      } catch (e) {
+        // Individual articles also auto-enrich on click if still pending
+      } finally {
+        clearTimeout(reclassifyTimeout);
+      }
+
+      // Step 4: Done!
       setLaunchStep('Ready! Opening UPSC.Currents...');
       setTimeout(() => {
         setIsLaunching(false);
@@ -261,7 +279,7 @@ export const LaunchpadModal: React.FC<LaunchpadModalProps> = ({
                   >
                     {availableModels.map(m => (
                       <option key={m} value={m}>
-                        {m} {m === 'gemini-flash-lite-latest' ? '★ (Fastest / Recommended)' : ''}
+                        {m} {m.includes('pro') ? '★ (Best for Deep 9-Point Analysis)' : m === 'gemini-2.5-flash' ? '(Fast & Detailed)' : ''}
                       </option>
                     ))}
                   </select>

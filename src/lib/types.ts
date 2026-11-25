@@ -63,6 +63,7 @@ export interface AnswerFramework {
   bodyPoints: string[];
   practicalWayForward: string;
   conclusion: string;
+  valueAddition?: string[]; // Committees, best practices, data/indices
   suggestedWordLimit: string;
   suggestedTime: string;
 }
@@ -76,6 +77,9 @@ export interface EssayAngle {
 
 export interface PrelimsNotes {
   staticConcepts: string[];
+  institutionalStatus?: string[]; // Statutory/constitutional/executive, regulatory vs advisory, composition, powers
+  dataReportsIndices?: string[];  // Key data, reports, indices, schemes, maps, species, places, personalities
+  oneLinerFacts?: string[];       // Crisp option-ready facts for Prelims MCQs
   keyFacts: string[];
   institutionsOrLaws: string[];
   commonConfusions: string[];
@@ -87,6 +91,13 @@ export interface QuickRevisionRecap {
   prelimsTakeaway: string;
   mainsAngle: string;
   keyCaveat: string;
+  bulletRecap?: string[]; // 6-10 bullet/flowchart summary readable in 60-90s
+}
+
+export interface FactAnalysisUncertainty {
+  reportedFacts: string[];
+  analysis: string[];
+  uncertainties: string[];
 }
 
 export interface StudyAnalysis {
@@ -97,12 +108,14 @@ export interface StudyAnalysis {
     whatHappened: string;
     whoAffected: string;
     whereWhen: string;
+    immediateTrigger?: string;
     whyInEdition: string;
   };
   whyItMatters: {
     underlyingIssue: string;
     currentSignificance: string;
     reportedFactVsAnalysis: string;
+    factAnalysisUncertainty?: FactAnalysisUncertainty;
     uncertaintiesAndContext: string;
   };
   prelimsReady: PrelimsNotes;

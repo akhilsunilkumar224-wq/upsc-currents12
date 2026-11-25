@@ -4,10 +4,9 @@ import { RawIngestedItem, SourceAdapter, normalizeCanonicalUrl } from './adapter
 import { Article, IngestionRun, SourceType, SubjectType, GSPaperType, StageType, StaticBookMapping, PreviousQuestion } from '../types';
 import { getIndiaDateString, formatToIstDateTime } from '../date-utils';
 import { findSyllabusByKeywords } from '../syllabus-data';
-import { getStaticPointersForArticle } from '../static-references';
-import { findMatchingPYQs } from '../pyq-bank';
 import { getDb, saveArticle, recordIngestionRun, getSources } from '../db';
-import { analyzeArticleMultiSubject } from '../classification/multi-subject-engine';
+import { analyzeArticleMultiSubject, DEEP_STUDY_PROMPT_VERSION } from '../classification/multi-subject-engine';
+import { buildMergedReferences } from '../classification/reclassify';
 
 /**
  * Heuristic relevance filter: separates examinable UPSC topics from generic news.
@@ -118,28 +117,12 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
       const idSlug = canonicalUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(-32);
       const articleId = `art-${primaryItem.sourceCode}-${idSlug}`;
 
-      // Static reference pointers across all correlated subjects
-      const subjectsToScan = aiResult.correlatedSubjects.length > 0 ? aiResult.correlatedSubjects : [primarySubject];
-      const staticBookMappings: StaticBookMapping[] = [];
-      for (const subj of subjectsToScan) {
-        const pointers = getStaticPointersForArticle(articleId, subj, topic, primaryItem.excerpt);
-        for (const p of pointers) {
-          if (!staticBookMappings.some(existing => existing.resourceName === p.resourceName)) {
-            staticBookMappings.push(p);
-          }
-        }
-      }
-
-      // Matching verified PYQs across all correlated subjects
-      const allPyqs: PreviousQuestion[] = [];
-      for (const subj of subjectsToScan) {
-        const matched = findMatchingPYQs(subj, topic, aiResult.tags || []);
-        for (const q of matched) {
-          if (!allPyqs.some(existing => existing.id === q.id)) {
-            allPyqs.push(q);
-          }
-        }
-      }
+      // Merge verified static pointers + Gemini book suggestions and PYQs
+      const { staticBookMappings, previousQuestions } = buildMergedReferences(
+        articleId,
+        primaryItem.excerpt,
+        aiResult
+      );
 
       const sourceInfos = items.map((i: RawIngestedItem) => ({
         sourceId: i.sourceId,
@@ -201,11 +184,13 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
             }
           ],
           modelVersion: aiResult.classifierUsed,
-          promptVersion: 'upsc-syllabus-rubric-v2',
+          promptVersion: aiResult.classifierUsed.startsWith('Gemini AI')
+            ? DEEP_STUDY_PROMPT_VERSION
+            : 'semantic-graph-fallback',
           reviewStatus: 'verified'
         },
         staticBookMappings,
-        previousQuestions: allPyqs.slice(0, 3)
+        previousQuestions
       };
 
       saveArticle(article);

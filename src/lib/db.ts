@@ -326,6 +326,7 @@ export interface ArticleFilterOptions {
   sourceType?: string;
   searchQuery?: string;
   onlyBookmarked?: boolean;
+  language?: string;
 }
 
 export function getArticles(filter: ArticleFilterOptions = {}): Article[] {
@@ -742,6 +743,8 @@ export function saveArticle(article: Article): boolean {
         essay_connection_json = excluded.essay_connection_json,
         quick_revision_json = excluded.quick_revision_json,
         citations_json = excluded.citations_json,
+        model_version = excluded.model_version,
+        prompt_version = excluded.prompt_version,
         review_status = excluded.review_status
     `);
 

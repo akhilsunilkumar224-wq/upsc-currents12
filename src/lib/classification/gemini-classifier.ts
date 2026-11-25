@@ -85,7 +85,7 @@ export async function classifyWithGemini(
   excerpt: string,
   publisher: string,
   apiKey: string,
-  modelName: string = 'gemini-1.5-flash'
+  modelName: string = 'gemini-2.5-flash'
 ): Promise<AIClassificationResult | null> {
   if (!apiKey || apiKey.trim().length === 0) {
     return null;
@@ -170,6 +170,48 @@ Please classify this article according to the official UPSC CSE syllabus rules p
 }
 
 /**
+ * Ranks available Gemini models from highest-capability reasoning (Pro/Latest) to fastest (Flash/Lite)
+ */
+export function rankGeminiModels(models: string[]): string[] {
+  const scoreModel = (m: string): number => {
+    const lower = m.toLowerCase();
+    // Exclude non-text/specialized models
+    if (
+      lower.includes('embedding') ||
+      lower.includes('tts') ||
+      lower.includes('image') ||
+      lower.includes('audio') ||
+      lower.includes('robotics') ||
+      lower.includes('aqa') ||
+      lower.includes('veo') ||
+      lower.includes('imagen')
+    ) {
+      return -100;
+    }
+    let score = 0;
+    // Generation tier
+    if (lower.includes('3.8') || lower.includes('3.5') || lower.includes('3.0') || lower.includes('gemini-3')) score += 40;
+    else if (lower.includes('2.5')) score += 35;
+    else if (lower.includes('2.0')) score += 20;
+    else if (lower.includes('latest')) score += 25;
+    else if (lower.includes('1.5')) score += 10;
+
+    // Capability tier (Pro > Flash > Flash-Lite)
+    if (lower.includes('pro')) score += 30;
+    else if (lower.includes('flash') && !lower.includes('lite')) score += 20;
+    else if (lower.includes('flash-lite')) score += 10;
+
+    // Prefer non-exp/non-preview slightly unless it's a newer generation
+    if (lower.includes('preview') || lower.includes('exp')) score -= 2;
+    return score;
+  };
+
+  return [...models]
+    .filter(m => scoreModel(m) > 0)
+    .sort((a, b) => scoreModel(b) - scoreModel(a));
+}
+
+/**
  * Discovers available models from the Gemini API for this specific API key with strict timeout
  */
 export async function listAvailableGeminiModels(apiKey: string): Promise<string[]> {
@@ -184,17 +226,19 @@ export async function listAvailableGeminiModels(apiKey: string): Promise<string[
   for (const ep of endpoints) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
+      const timeout = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(ep, { signal: controller.signal });
       clearTimeout(timeout);
 
       if (!res.ok) continue;
       const data = await res.json();
       if (Array.isArray(data?.models)) {
-        const models = data.models
+        const rawModels = data.models
           .filter((m: any) => (!m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent')) && (m.name.includes('gemini') || m.name.includes('flash') || m.name.includes('pro')))
           .map((m: any) => m.name.replace(/^models\//, ''));
-        if (models.length > 0) return models;
+        const ranked = rankGeminiModels(rawModels);
+        if (ranked.length > 0) return ranked;
+        if (rawModels.length > 0) return rawModels;
       }
     } catch {}
   }
@@ -204,11 +248,11 @@ export async function listAvailableGeminiModels(apiKey: string): Promise<string[
 
 /**
  * Validates whether a Gemini API key works by making a tiny test prompt.
- * Bounded by strict 4.5s timeout so it never hangs.
+ * Prioritizes the user's chosen model or the highest-capability model available on their key.
  */
 export async function testGeminiApiKey(
   apiKey: string,
-  modelName: string = 'gemini-flash-lite-latest'
+  modelName: string = 'gemini-2.5-pro'
 ): Promise<{
   valid: boolean;
   message: string;
@@ -220,36 +264,32 @@ export async function testGeminiApiKey(
     return { valid: false, message: 'Please provide a valid Gemini API Key.' };
   }
 
-  // 1. Fast check for available models (with 3.5s timeout)
+  // 1. Discover available models ranked by capability
   const availableModels = await listAvailableGeminiModels(cleanKey);
 
-  // Determine target model prioritizing models active on Google AI Studio
-  let targetModel = modelName.replace(/^models\//, '');
-  if (
-    availableModels.length > 0 &&
-    (!availableModels.includes(targetModel) || targetModel.includes('1.5') || targetModel.includes('2.0') || targetModel.includes('2.5'))
-  ) {
-    const preferred = availableModels.find(m => m === 'gemini-flash-lite-latest')
-      || availableModels.find(m => m.includes('flash-lite'))
-      || availableModels.find(m => m.includes('3.8-flash'))
-      || availableModels.find(m => m === 'gemini-flash-latest')
-      || availableModels.find(m => m.includes('flash'))
-      || availableModels[0];
-    if (preferred) targetModel = preferred;
+  // Determine target model: respect user's choice if available, otherwise pick the best ranked model
+  const requested = modelName.replace(/^models\//, '');
+  let targetModel = requested;
+  if (availableModels.length > 0) {
+    if (!availableModels.includes(requested)) {
+      targetModel = availableModels[0]; // Best ranked model (e.g., gemini-2.5-pro / gemini-2.5-flash)
+    }
   }
 
-  // 2. Test generateContent with targetModel and fallback to flash-lite if needed
-  const modelsToTry = [targetModel];
-  if (targetModel !== 'gemini-flash-lite-latest' && availableModels.includes('gemini-flash-lite-latest')) {
-    modelsToTry.push('gemini-flash-lite-latest');
-  }
+  // 2. Test generateContent with targetModel and fallback to next ranked models if needed
+  const modelsToTry = Array.from(new Set([
+    targetModel,
+    ...availableModels.slice(0, 3),
+    'gemini-flash-latest',
+    'gemini-flash-lite-latest'
+  ]));
 
   let lastMsg = '';
   for (const modelToTest of modelsToTry) {
     const testUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelToTest}:generateContent?key=${cleanKey}`;
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
+      const timeout = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(testUrl, {
         method: 'POST',
         signal: controller.signal,
@@ -261,9 +301,9 @@ export async function testGeminiApiKey(
       clearTimeout(timeout);
 
       if (res.ok) {
-        const isSwapped = modelToTest !== modelName.replace(/^models\//, '');
+        const isSwapped = modelToTest !== requested;
         const message = isSwapped
-          ? `Connected! Selected active model: "${modelToTest}".`
+          ? `Connected! Selected best active model: "${modelToTest}".`
           : `Successfully connected to ${modelToTest} via Gemini API!`;
         return {
           valid: true,

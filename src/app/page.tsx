@@ -137,20 +137,24 @@ export default function HomePage() {
     }
   };
 
-  // Open Full Article Study View
+  // Open Full Article Study View (auto-enriches with Gemini if configured)
   const handleOpenStudyView = async (article: Article) => {
+    setSelectedArticle(article);
     try {
-      // Fetch full details if not already complete
       const res = await fetch(`/api/articles/${article.id}`);
       const data = await res.json();
       if (data.success && data.article) {
         setSelectedArticle(data.article);
-      } else {
-        setSelectedArticle(article);
+        setArticles(prev => prev.map(a => (a.id === data.article.id ? data.article : a)));
       }
     } catch {
-      setSelectedArticle(article);
+      // Keep initial article if fetch fails
     }
+  };
+
+  const handleArticleUpdated = (updated: Article) => {
+    setSelectedArticle(updated);
+    setArticles(prev => prev.map(a => (a.id === updated.id ? updated : a)));
   };
 
   // Saved Count
@@ -338,6 +342,7 @@ export default function HomePage() {
           onClose={() => setSelectedArticle(null)}
           onToggleBookmark={handleToggleBookmark}
           onOpenSettings={() => setIsGeminiModalOpen(true)}
+          onArticleUpdated={handleArticleUpdated}
         />
       )}
 
