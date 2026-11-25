@@ -7,8 +7,6 @@ import { ArticleCard } from '@/components/ArticleCard';
 import { ArticleDetailModal } from '@/components/ArticleDetailModal';
 import { QuickRevisionDeck } from '@/components/QuickRevisionDeck';
 import { SourcesModal } from '@/components/SourcesModal';
-import { GeminiSettingsModal } from '@/components/GeminiSettingsModal';
-import { LaunchpadModal } from '@/components/LaunchpadModal';
 import { StaleDataBanner } from '@/components/StaleDataBanner';
 import { Article, EditionInfo } from '@/lib/types';
 import { getCurrentIndiaDateString } from '@/lib/date-utils';
@@ -23,8 +21,6 @@ export default function HomePage() {
   // Navigation & View State
   const [activeTab, setActiveTab] = useState<'all' | 'saved' | 'revision'>('all');
   const [isSourcesModalOpen, setIsSourcesModalOpen] = useState(false);
-  const [isGeminiModalOpen, setIsGeminiModalOpen] = useState(false);
-  const [isLaunchpadOpen, setIsLaunchpadOpen] = useState(false);
   
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,17 +79,6 @@ export default function HomePage() {
 
   useEffect(() => {
     fetchEditionsList();
-    fetch('/api/articles/reclassify')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.config) {
-          const offlineDismissed = typeof window !== 'undefined' && sessionStorage.getItem('upsc_explore_offline') === 'true';
-          if (!data.config.hasGeminiKey && !offlineDismissed) {
-            setIsLaunchpadOpen(true);
-          }
-        }
-      })
-      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -182,8 +167,6 @@ export default function HomePage() {
         onTabChange={(t) => setActiveTab(t)}
         savedCount={savedCount}
         onOpenSourcesModal={() => setIsSourcesModalOpen(true)}
-        onOpenGeminiModal={() => setIsGeminiModalOpen(true)}
-        onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
       />
 
       {/* Stale / Past / Sample Data Notice */}
@@ -341,7 +324,6 @@ export default function HomePage() {
           article={selectedArticle}
           onClose={() => setSelectedArticle(null)}
           onToggleBookmark={handleToggleBookmark}
-          onOpenSettings={() => setIsGeminiModalOpen(true)}
           onArticleUpdated={handleArticleUpdated}
         />
       )}
@@ -350,33 +332,6 @@ export default function HomePage() {
       {isSourcesModalOpen && (
         <SourcesModal onClose={() => setIsSourcesModalOpen(false)} />
       )}
-
-      {/* Gemini AI Classifier Settings Modal */}
-      {isGeminiModalOpen && (
-        <GeminiSettingsModal
-          onClose={() => setIsGeminiModalOpen(false)}
-          onReclassified={() => {
-            fetchArticlesData();
-            fetchEditionsList();
-          }}
-        />
-      )}
-
-      {/* Key-First Launchpad Modal */}
-      <LaunchpadModal
-        isOpen={isLaunchpadOpen}
-        onLaunched={() => {
-          setIsLaunchpadOpen(false);
-          fetchEditionsList();
-          fetchArticlesData();
-        }}
-        onExploreOffline={() => {
-          if (typeof window !== 'undefined') {
-            sessionStorage.setItem('upsc_explore_offline', 'true');
-          }
-          setIsLaunchpadOpen(false);
-        }}
-      />
 
       {/* Footer */}
       <footer className="mt-auto border-t border-paper-200 bg-white py-6 text-xs text-slate-500 text-center">

@@ -63,7 +63,6 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
   article,
   onClose,
   onToggleBookmark,
-  onOpenSettings,
   onArticleUpdated
 }) => {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -282,14 +281,6 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
           {enrichError && (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
               <span>{enrichError}</span>
-              {onOpenSettings && (
-                <button
-                  onClick={onOpenSettings}
-                  className="ml-3 px-2.5 py-1 bg-amber-800 text-white rounded-md font-semibold text-[11px] hover:bg-amber-900 cursor-pointer shrink-0"
-                >
-                  Open AI Settings
-                </button>
-              )}
             </div>
           )}
 
@@ -1020,7 +1011,6 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
           article={article}
           isOpen={isChatOpen}
           onClose={() => setIsChatOpen(false)}
-          onOpenSettings={onOpenSettings}
         />
 
       </div>

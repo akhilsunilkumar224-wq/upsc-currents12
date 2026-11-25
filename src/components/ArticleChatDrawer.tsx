@@ -57,8 +57,7 @@ const STARTER_PROMPTS = [
 export const ArticleChatDrawer: React.FC<ArticleChatDrawerProps> = ({
   article,
   isOpen,
-  onClose,
-  onOpenSettings
+  onClose
 }) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -255,22 +254,13 @@ export const ArticleChatDrawer: React.FC<ArticleChatDrawerProps> = ({
           </div>
         )}
 
-        {/* Error / Missing API Key Notice */}
+        {/* Error Notice */}
         {errorMessage && (
           <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-2">
             <div className="flex items-start space-x-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <p className="leading-relaxed">{errorMessage}</p>
             </div>
-            {needsApiKey && onOpenSettings && (
-              <button
-                onClick={onOpenSettings}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-rose-700 text-white rounded-lg text-xs font-semibold hover:bg-rose-800 transition cursor-pointer"
-              >
-                <span>Enter Gemini API Key</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            )}
           </div>
         )}
 

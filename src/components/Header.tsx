@@ -16,7 +16,7 @@ interface HeaderProps {
   onTabChange: (tab: 'all' | 'saved' | 'revision') => void;
   savedCount: number;
   onOpenSourcesModal: () => void;
-  onOpenGeminiModal: () => void;
+  onOpenGeminiModal?: () => void;
   onOpenLaunchpad?: () => void;
 }
 
@@ -30,9 +30,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
   savedCount,
-  onOpenSourcesModal,
-  onOpenGeminiModal,
-  onOpenLaunchpad
+  onOpenSourcesModal
 }) => {
   const [isEditionDropdownOpen, setIsEditionDropdownOpen] = useState(false);
 
@@ -57,14 +55,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div className="flex items-center space-x-3">
-            <button
-              onClick={onOpenLaunchpad || onOpenGeminiModal}
-              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gradient-to-r from-teal-50 to-indigo-50 text-teal-900 border border-teal-200/80 hover:bg-teal-100 transition cursor-pointer shadow-2xs"
-              title="Launchpad & Real-Time Gemini AI Key"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-teal-700 animate-wiggle" />
-              <span>Launchpad (Gemini AI)</span>
-            </button>
+            <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gradient-to-r from-teal-50 to-indigo-50 text-teal-900 border border-teal-200/80 shadow-2xs">
+              <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+              <span>Gemini AI Active</span>
+            </span>
             <span className="text-slate-300">|</span>
             <button
               onClick={onOpenSourcesModal}
