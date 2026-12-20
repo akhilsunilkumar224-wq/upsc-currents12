@@ -17,7 +17,8 @@ interface HeaderProps {
   savedCount: number;
   onOpenSourcesModal: () => void;
   onOpenGeminiModal?: () => void;
-  onOpenLaunchpad?: () => void;
+  aiStatusLabel?: string;
+  aiActive?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -30,7 +31,10 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
   savedCount,
-  onOpenSourcesModal
+  onOpenSourcesModal,
+  onOpenGeminiModal,
+  aiStatusLabel,
+  aiActive
 }) => {
   const [isEditionDropdownOpen, setIsEditionDropdownOpen] = useState(false);
 
@@ -55,10 +59,19 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div className="flex items-center space-x-3">
-            <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-gradient-to-r from-teal-50 to-indigo-50 text-teal-900 border border-teal-200/80 shadow-2xs">
-              <Sparkles className="w-3.5 h-3.5 text-teal-700" />
-              <span>Gemini AI Active</span>
-            </span>
+            <button
+              type="button"
+              onClick={onOpenGeminiModal}
+              className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold border shadow-2xs transition cursor-pointer ${
+                aiActive
+                  ? 'bg-gradient-to-r from-teal-50 to-indigo-50 text-teal-900 border-teal-200/80 hover:border-teal-400'
+                  : 'bg-amber-50 text-amber-900 border-amber-200 hover:border-amber-400'
+              }`}
+              title="Open AI classifier and model settings"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${aiActive ? 'text-teal-700' : 'text-amber-700'}`} />
+              <span>{aiStatusLabel || 'AI Settings'}</span>
+            </button>
             <span className="text-slate-300">|</span>
             <button
               onClick={onOpenSourcesModal}
@@ -104,8 +117,8 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-expanded={isEditionDropdownOpen}
               >
                 <Calendar className="w-4 h-4 text-teal-700" />
-                <span>{formatEditionDate(currentEditionDate)}</span>
-                {isToday && (
+                <span>{currentEditionDate === 'ALL' ? 'All Editions' : formatEditionDate(currentEditionDate)}</span>
+                {isToday && currentEditionDate !== 'ALL' && (
                   <span className="ml-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-teal-100 text-teal-800">
                     TODAY
                   </span>
@@ -119,6 +132,25 @@ export const Header: React.FC<HeaderProps> = ({
                     Select Daily Edition (IST)
                   </div>
                   <div className="max-h-60 overflow-y-auto py-1">
+                    <button
+                      onClick={() => {
+                        onSelectEdition('ALL');
+                        setIsEditionDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-paper-100 transition cursor-pointer ${
+                        currentEditionDate === 'ALL' ? 'bg-teal-50/70 font-semibold text-teal-900' : 'text-slate-700'
+                      }`}
+                    >
+                      <div className="flex flex-col">
+                        <span>All Editions</span>
+                        <span className="text-[10px] text-slate-400">
+                          Show all ingested news across all IST dates
+                        </span>
+                      </div>
+                      {currentEditionDate === 'ALL' && (
+                        <CheckCircle2 className="w-4 h-4 text-teal-700" />
+                      )}
+                    </button>
                     {editions.map(edition => (
                       <button
                         key={edition.dateIndia}

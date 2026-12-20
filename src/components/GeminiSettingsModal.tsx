@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, CheckCircle2, AlertCircle, RefreshCw, Key, Shield, Cpu, HelpCircle } from 'lucide-react';
+import { X, Sparkles, CheckCircle2, AlertCircle, RefreshCw, Shield, Cpu } from 'lucide-react';
 
 interface GeminiSettingsModalProps {
   onClose: () => void;
@@ -12,86 +12,100 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
   onClose,
   onReclassified
 }) => {
-  const [apiKey, setApiKey] = useState('');
-  const [hasExistingKey, setHasExistingKey] = useState(false);
-  const [modelName, setModelName] = useState('gemini-2.5-pro');
+  const [hasServerKey, setHasServerKey] = useState(false);
+  const [modelName, setModelName] = useState('gemini-2.5-flash');
+  const [autoClassifyNew, setAutoClassifyNew] = useState(true);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
-  const [activeProvider, setActiveProvider] = useState<'gemini' | 'academic-rubric'>('academic-rubric');
-  
+  const [activeProvider, setActiveProvider] = useState<'gemini' | 'deterministic-rules'>('deterministic-rules');
+
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<{ success: boolean; text: string } | null>(null);
+
   const [isReclassifying, setIsReclassifying] = useState(false);
+  const [dryRun, setDryRun] = useState(true);
   const [reclassifyResult, setReclassifyResult] = useState<string | null>(null);
 
-  // Load current configuration
   useEffect(() => {
     async function loadConfig() {
       try {
         const res = await fetch('/api/articles/reclassify');
         const data = await res.json();
         if (data.success && data.config) {
-          setHasExistingKey(data.config.hasGeminiKey);
-          setModelName(data.config.modelName || 'gemini-flash-lite-latest');
-          setActiveProvider(data.config.provider || (data.config.hasGeminiKey ? 'gemini' : 'academic-rubric'));
+          setHasServerKey(Boolean(data.config.hasGeminiKey));
+          setModelName(data.config.modelName || 'gemini-2.5-flash');
+          setAutoClassifyNew(Boolean(data.config.autoClassifyNew ?? true));
+          setActiveProvider(data.config.provider || 'deterministic-rules');
         }
-      } catch (err) {
-        console.error('Failed to load classifier settings:', err);
+      } catch {
+        setSaveMessage({ success: false, text: 'Could not load current AI settings.' });
       }
     }
     loadConfig();
   }, []);
 
-  const handleTestKey = async () => {
-    if (!apiKey.trim() && !hasExistingKey) {
-      setTestResult({ success: false, message: 'Please enter a Gemini API Key first.' });
-      return;
-    }
+  const handleTestServerConnection = async () => {
     setIsTesting(true);
     setTestResult(null);
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
 
     try {
       const res = await fetch('/api/articles/reclassify', {
         method: 'PUT',
-        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           testKeyOnly: true,
-          geminiApiKey: apiKey.trim(),
           modelName
         })
       });
-      clearTimeout(timeoutId);
       const data = await res.json();
       if (data.success) {
-        setTestResult({ success: true, message: data.message || 'Gemini API connection verified successfully!' });
-        if (data.suggestedModel) {
-          setModelName(data.suggestedModel);
-        }
-        if (Array.isArray(data.availableModels) && data.availableModels.length > 0) {
-          setAvailableModels(data.availableModels);
-        }
-        setHasExistingKey(true);
-        setActiveProvider('gemini');
+        setTestResult({ success: true, message: data.message || 'Server Gemini connection verified.' });
       } else {
-        setTestResult({ success: false, message: data.message || 'API connection failed. Check your key.' });
+        setTestResult({ success: false, message: data.message || data.error || 'Connection check failed.' });
+      }
+      if (Array.isArray(data.availableModels) && data.availableModels.length > 0) {
+        setAvailableModels(data.availableModels);
       }
     } catch (err: any) {
-      clearTimeout(timeoutId);
-      if (err.name === 'AbortError') {
-        setTestResult({ success: false, message: 'Connection test timed out (10s). Check network connectivity.' });
-      } else {
-        setTestResult({ success: false, message: err.message || 'Network error connecting to Gemini API.' });
-      }
+      setTestResult({ success: false, message: err?.message || 'Network error checking Gemini connection.' });
     } finally {
       setIsTesting(false);
     }
   };
 
-  const handleReclassifyAll = async () => {
+  const handleSaveSettings = async () => {
+    setIsSaving(true);
+    setSaveMessage(null);
+    try {
+      const res = await fetch('/api/articles/reclassify', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: activeProvider,
+          modelName,
+          fastModel: modelName,
+          chatModel: modelName,
+          autoClassifyNew
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.config) {
+        setHasServerKey(Boolean(data.config.hasGeminiKey));
+        setActiveProvider(data.config.provider || 'deterministic-rules');
+        setSaveMessage({ success: true, text: data.message || 'Preferences saved.' });
+      } else {
+        setSaveMessage({ success: false, text: data.error || 'Failed to save preferences.' });
+      }
+    } catch (err: any) {
+      setSaveMessage({ success: false, text: err?.message || 'Network error saving preferences.' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleReclassifyBatch = async () => {
     setIsReclassifying(true);
     setReclassifyResult(null);
     try {
@@ -99,23 +113,19 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          geminiApiKey: apiKey.trim() || undefined,
-          modelName
+          dryRun,
+          batchSize: 10
         })
       });
       const data = await res.json();
       if (data.success) {
-        setReclassifyResult(data.message || 'All articles re-classified successfully!');
-        if (apiKey.trim()) {
-          setHasExistingKey(true);
-          setActiveProvider('gemini');
-        }
-        onReclassified();
+        setReclassifyResult(data.message || 'Batch complete.');
+        if (!dryRun) onReclassified();
       } else {
-        setReclassifyResult(`Error: ${data.error || 'Failed to re-classify.'}`);
+        setReclassifyResult(`Error: ${data.error || 'Re-classification failed.'}`);
       }
     } catch (err: any) {
-      setReclassifyResult(`Error: ${err.message || 'Network error during re-classification.'}`);
+      setReclassifyResult(`Error: ${err?.message || 'Network error.'}`);
     } finally {
       setIsReclassifying(false);
     }
@@ -124,8 +134,6 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
   return (
     <div className="fixed inset-0 z-60 bg-navy-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
       <div className="bg-white rounded-2xl shadow-2xl border border-paper-300 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        
-        {/* Modal Header */}
         <div className="p-5 border-b border-paper-200 bg-paper-50 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
             <div className="p-2 rounded-lg bg-teal-800 text-white">
@@ -133,10 +141,10 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-bold text-navy-950 font-serif">
-                AI Subject Classifier (Gemini & Academic Engine)
+                AI Pipeline Settings &amp; Model Policy
               </h3>
               <p className="text-xs text-slate-500">
-                Guarantees accurate subject classification aligned with UPSC CSE syllabus boundaries
+                Server-managed Gemini integration — no user API key entry required
               </p>
             </div>
           </div>
@@ -149,93 +157,83 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-6 text-xs sm:text-sm">
-          
-          {/* Active Classifier Banner */}
-          <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/60 flex items-center justify-between text-xs text-teal-950">
+        <div className="p-6 overflow-y-auto space-y-5 text-xs sm:text-sm">
+          {/* Active Engine Banner */}
+          <div className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+            hasServerKey && activeProvider === 'gemini'
+              ? 'border-teal-200 bg-teal-50/60 text-teal-950'
+              : 'border-amber-200 bg-amber-50/60 text-amber-950'
+          }`}>
             <div className="flex items-center space-x-2">
-              <Cpu className="w-4 h-4 text-teal-700" />
+              <Cpu className="w-4 h-4 shrink-0" />
               <span>
-                Active Classifier: <strong>{hasExistingKey ? `Google Gemini AI (${modelName})` : 'High-Precision Academic Rubric Engine'}</strong>
+                Active Engine:{' '}
+                <strong>
+                  {hasServerKey && activeProvider === 'gemini'
+                    ? `Gemini AI (${modelName})`
+                    : 'Conservative Deterministic Rules'}
+                </strong>
               </span>
             </div>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-300 uppercase">
-              {hasExistingKey ? 'Gemini AI Active' : 'Academic Fallback Active'}
-            </span>
+            <div className="flex items-center space-x-2">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/80 border uppercase">
+                {hasServerKey ? 'Server Key Loaded' : 'Server Key Missing'}
+              </span>
+              {hasServerKey && (
+                <button
+                  type="button"
+                  onClick={handleTestServerConnection}
+                  disabled={isTesting}
+                  className="px-2.5 py-1 bg-white border border-paper-300 hover:bg-paper-100 rounded-md text-[11px] font-semibold text-slate-700 transition cursor-pointer disabled:opacity-50"
+                >
+                  {isTesting ? 'Checking...' : 'Check Status'}
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Core Rule Explanation */}
-          <div className="bg-paper-50 p-4 rounded-xl border border-paper-200 text-xs space-y-2">
+          {testResult && (
+            <div className={`p-2.5 rounded-lg border text-xs flex items-center space-x-1.5 ${
+              testResult.success
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}>
+              {testResult.success ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
+              <span>{testResult.message}</span>
+            </div>
+          )}
+
+          {/* Pipeline Guardrails */}
+          <div className="bg-paper-50 p-4 rounded-xl border border-paper-200 text-xs space-y-1.5">
             <h4 className="font-bold text-navy-900 uppercase tracking-wider text-[11px] flex items-center">
               <Shield className="w-3.5 h-3.5 mr-1 text-teal-700" />
-              <span>Multi-Subject Recognition & Classification Standards</span>
+              <span>Staged Evidence-First Guarantees</span>
             </h4>
             <ul className="list-disc list-inside space-y-1 text-slate-700 leading-relaxed">
-              <li>
-                <strong>Multi-Subject Correlations:</strong> Recognizes that single news developments correlate with multiple UPSC subjects (e.g., Digital Governance spans <em>Polity & Governance</em> and <em>Science & Technology</em>; Border Agreements span <em>International Relations</em> and <em>History</em>).
-              </li>
-              <li>
-                <strong>Panchayati Raj & Zila Panchayat (ZP):</strong> Strictly classified under <strong>Polity & Governance (GS II)</strong>. Never mislabeled as Science & Technology, even when digital portals or administrative tools are mentioned.
-              </li>
-              <li>
-                <strong>Banking & Central Bank (RBI):</strong> Repo rates, VRR auctions, and liquidity measures strictly classified under <strong>Economy (GS III)</strong>.
-              </li>
-              <li>
-                <strong>Science & Technology:</strong> Reserved strictly for real space missions (ISRO), semiconductor fabrication, quantum computing, and biotechnology breakthroughs. Substring matches like naked 'ai' in 'chair' or 'affairs' are completely eliminated.
-              </li>
+              <li>Staged calls: Classification → Evidence Extraction → Syllabus Validation → Synthesis → Local Retrieval.</li>
+              <li>Excluded items stop after Stage 1 (zero synthesis token spend).</li>
+              <li>AI output is marked <code>ai_validated</code> or <code>needs_review</code>, never human-verified.</li>
+              <li>PYQs and static book pointers come strictly from audited local catalogues (empty results allowed).</li>
             </ul>
           </div>
 
-          {/* Gemini API Key Configuration Form */}
+          {/* Model & Provider Selection */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="block font-bold text-navy-900 text-xs">
-                Gemini API Key (Google AI Studio):
-              </label>
-              {hasExistingKey && (
-                <span className="text-[11px] text-emerald-700 font-semibold flex items-center">
-                  <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                  Key configured in environment
-                </span>
-              )}
-            </div>
-
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Key className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={hasExistingKey ? "•••••••••••••••••••••••••••••••• (Key Configured - enter new to override)" : "Enter AIzaSy... from Google AI Studio"}
-                  className="w-full pl-9 pr-3 py-2 bg-paper-50 border border-paper-300 rounded-lg text-xs font-mono text-slate-800 focus:bg-white focus:border-teal-700 focus:ring-1 focus:ring-teal-700"
-                />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Provider Mode:
+                </label>
+                <select
+                  value={activeProvider}
+                  onChange={(e) => setActiveProvider(e.target.value as 'gemini' | 'deterministic-rules')}
+                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 font-medium"
+                >
+                  <option value="gemini">Gemini AI (Staged Pipeline)</option>
+                  <option value="deterministic-rules">Conservative Deterministic Rules</option>
+                </select>
               </div>
 
-              <button
-                type="button"
-                onClick={handleTestKey}
-                disabled={isTesting}
-                className="px-3 py-2 bg-white border border-paper-300 hover:bg-paper-100 rounded-lg text-xs font-semibold text-slate-700 transition cursor-pointer disabled:opacity-50 shrink-0"
-              >
-                {isTesting ? 'Testing...' : 'Test Connection'}
-              </button>
-            </div>
-
-            {testResult && (
-              <div className={`p-2.5 rounded-lg border text-xs flex items-center space-x-1.5 ${
-                testResult.success
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-800'
-              }`}>
-                {testResult.success ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
-                <span>{testResult.message}</span>
-              </div>
-            )}
-
-            {/* Model Selection */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Gemini Model:
@@ -243,51 +241,82 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
                 <select
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
-                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-teal-700 font-medium"
+                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 font-medium"
                 >
-                  <option value="gemini-2.5-pro">Gemini 2.5 Pro (Best for Deep 9-Point UPSC Analysis)</option>
-                  <option value="gemini-2.5-flash">Gemini 2.5 Flash (Fast &amp; Detailed)</option>
-                  <option value="gemini-flash-latest">Gemini Flash Latest</option>
-                  <option value="gemini-flash-lite-latest">Gemini Flash Lite (Fastest)</option>
-                  {availableModels.filter(m => ![
-                    'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'
-                  ].includes(m)).map(m => (
-                    <option key={m} value={m}>{m} (Active on your API Key)</option>
-                  ))}
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                  <option value="gemini-flash-latest">gemini-flash-latest</option>
+                  <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
+                  {availableModels
+                    .filter(m => !['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-flash-latest', 'gemini-flash-lite-latest'].includes(m))
+                    .map(m => (
+                      <option key={m} value={m}>{m} (available)</option>
+                    ))}
                 </select>
               </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Fallback Engine:
-                </label>
-                <div className="p-2 bg-paper-100 border border-paper-200 rounded-lg text-xs text-slate-600 font-medium truncate">
-                  UPSC Academic Rubric (Active)
-                </div>
-              </div>
             </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="inline-flex items-center space-x-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoClassifyNew}
+                  onChange={(e) => setAutoClassifyNew(e.target.checked)}
+                  className="rounded border-paper-300 text-teal-700"
+                />
+                <span>Auto-classify newly ingested articles</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={handleSaveSettings}
+                disabled={isSaving}
+                className="px-4 py-1.5 bg-navy-900 hover:bg-navy-800 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+              >
+                {isSaving ? 'Saving...' : 'Save Preferences'}
+              </button>
+            </div>
+
+            {saveMessage && (
+              <div className={`p-2.5 rounded-lg border text-xs ${
+                saveMessage.success
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}>
+                {saveMessage.text}
+              </div>
+            )}
           </div>
 
-          {/* Big Actionable Re-classify Button */}
-          <div className="pt-2 border-t border-paper-200 space-y-3">
+          {/* Safe Dry-Run / Paginated Batch Reclassification */}
+          <div className="pt-3 border-t border-paper-200 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h5 className="font-bold text-navy-900 text-xs">
-                  Re-classify All Existing Articles
+                  Batch Re-classification (Resumable &amp; Non-Destructive)
                 </h5>
                 <p className="text-[11px] text-slate-500">
-                  Re-runs all articles through the classifier to fix any misclassified stories (e.g. Zila Panchayat).
+                  Processes up to 10 non-sample articles per batch. Preserves prior valid analyses on error.
                 </p>
+                <label className="inline-flex items-center space-x-1.5 text-[11px] text-slate-700 mt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={dryRun}
+                    onChange={(e) => setDryRun(e.target.checked)}
+                    className="rounded border-paper-300 text-teal-700"
+                  />
+                  <span>Dry run (preview eligible articles without calling Gemini)</span>
+                </label>
               </div>
 
               <button
                 type="button"
-                onClick={handleReclassifyAll}
+                onClick={handleReclassifyBatch}
                 disabled={isReclassifying}
                 className="px-4 py-2.5 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-lg text-xs transition cursor-pointer disabled:opacity-50 inline-flex items-center justify-center space-x-1.5 shadow-xs shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isReclassifying ? 'animate-spin' : ''}`} />
-                <span>{isReclassifying ? 'Re-classifying Articles...' : 'Re-classify All Articles Now'}</span>
+                <span>{isReclassifying ? 'Running...' : dryRun ? 'Run Dry-Run Preview' : 'Run Batch (10)'}</span>
               </button>
             </div>
 
@@ -297,20 +326,17 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
               </div>
             )}
           </div>
-
         </div>
 
-        {/* Modal Footer */}
         <div className="p-4 border-t border-paper-200 bg-paper-50 flex items-center justify-between text-xs text-slate-500">
-          <span>Google Gemini API • UPSC Academic Taxonomy v2.0</span>
+          <span>UPSC.Currents Staged Pipeline v1.0 • Schema v2.0</span>
           <button
             onClick={onClose}
             className="px-4 py-1.5 bg-navy-900 hover:bg-navy-800 text-white font-semibold rounded-lg text-xs transition cursor-pointer"
           >
-            Close Settings
+            Close
           </button>
         </div>
-
       </div>
     </div>
   );

@@ -104,6 +104,23 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
               </span>
             )}
 
+            {/* Review / Sample Status Indicator */}
+            {article.isSample && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                Sample
+              </span>
+            )}
+            {!article.isSample && (article.classification.needsReview || article.aiProcessingStatus === 'needs_review' || article.studyAnalysis?.reviewStatus === 'needs_review') && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                Needs Review
+              </span>
+            )}
+            {!article.isSample && article.studyAnalysis?.reviewStatus === 'ai_validated' && !article.classification.needsReview && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                AI Validated
+              </span>
+            )}
+
             {/* Importance Indicator */}
             {isHighImportance && (
               <span

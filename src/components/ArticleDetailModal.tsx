@@ -107,10 +107,15 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
       if (data.success && data.article) {
         onArticleUpdated?.(data.article);
         if (!data.article.studyAnalysis?.modelVersion?.startsWith('Gemini AI')) {
-          setEnrichError('Gemini API key not configured or unavailable. Configure your key in AI Settings.');
+          setEnrichError('Server Gemini AI is not configured or unavailable right now.');
         }
       } else {
-        setEnrichError(data.error || 'Failed to synthesize with Gemini AI.');
+        setEnrichError(
+          data.error ||
+          (res.status === 401 || res.status === 503
+            ? 'Admin authorization required or unavailable for manual re-enrichment.'
+            : 'Failed to synthesize with Gemini AI.')
+        );
       }
     } catch (err: any) {
       setEnrichError(err.message || 'Network error during Gemini AI synthesis.');
@@ -153,6 +158,17 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                 </span>
               )}
 
+              {/* Review Status Badge */}
+              {!article.isSample && studyAnalysis.reviewStatus === 'ai_validated' && (
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                  AI Validated (Not Human-Verified)
+                </span>
+              )}
+              {!article.isSample && studyAnalysis.reviewStatus === 'needs_review' && (
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                  Needs Review
+                </span>
+              )}
               {article.isSample && (
                 <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                   Curated Editorial Sample
@@ -473,9 +489,10 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
               </div>
 
               {/* Static Concepts */}
+              {(prelimsReady?.staticConcepts?.length ?? 0) > 0 && (
               <div className="mb-4">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-                  Examinable Static Concepts & Constitutional Articles:
+                  Examinable Static Concepts &amp; Constitutional Articles:
                 </h4>
                 <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 list-disc list-inside">
                   {prelimsReady?.staticConcepts?.map((item, idx) => (
@@ -483,6 +500,7 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   ))}
                 </ul>
               </div>
+              )}
 
               {/* Institutional Status */}
               {(prelimsReady?.institutionalStatus?.length ?? 0) > 0 && (
@@ -527,6 +545,7 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
               )}
 
               {/* Key Exam Facts */}
+              {(prelimsReady?.keyFacts?.length ?? 0) > 0 && (
               <div className="mb-4 bg-teal-50/50 p-3.5 rounded-lg border border-teal-100">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-teal-900 mb-2">
                   Key Facts to Verify:
@@ -537,6 +556,19 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   ))}
                 </ul>
               </div>
+              )}
+
+              {(prelimsReady?.staticConcepts?.length ?? 0) === 0 &&
+                (prelimsReady?.institutionalStatus?.length ?? 0) === 0 &&
+                (prelimsReady?.dataReportsIndices?.length ?? 0) === 0 &&
+                (prelimsReady?.oneLinerFacts?.length ?? 0) === 0 &&
+                (prelimsReady?.keyFacts?.length ?? 0) === 0 &&
+                (prelimsReady?.institutionsOrLaws?.length ?? 0) === 0 &&
+                (prelimsReady?.commonConfusions?.length ?? 0) === 0 && (
+                  <p className="text-xs text-slate-500 italic bg-paper-50 p-3 rounded-lg border border-paper-200">
+                    No evidence-backed Prelims notes available yet for this article.
+                  </p>
+                )}
 
               {/* Institutions, Statutes & Bodies */}
               {prelimsReady?.institutionsOrLaws?.length > 0 && (
@@ -741,8 +773,10 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                 </h3>
               </div>
 
+              {/* Static References List */}
+              {staticBookMappings && staticBookMappings.length > 0 ? (
               <div className="space-y-3">
-                {staticBookMappings?.map((bm) => (
+                {staticBookMappings.map((bm) => (
                   <div
                     key={bm.id}
                     className={`p-4 rounded-xl border text-xs sm:text-sm ${
@@ -771,6 +805,11 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   </div>
                 ))}
               </div>
+              ) : (
+                <div className="p-4 bg-paper-50 rounded-xl border border-paper-200 text-xs text-slate-500 italic text-center">
+                  No matching static reference pointer found in the reviewed local catalogue.
+                </div>
+              )}
             </section>
           )}
 
@@ -808,16 +847,23 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                           </span>
                         </div>
 
-                        {/* Match Strength Chip */}
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          pyq.matchStrength === 'Direct'
-                            ? 'bg-teal-100 text-teal-800'
-                            : pyq.matchStrength === 'Closely related'
-                            ? 'bg-blue-100 text-blue-800'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}>
-                          {pyq.matchStrength} Match
-                        </span>
+                        {/* Match Strength & Verification Chips */}
+                        <div className="flex items-center space-x-1.5">
+                          {pyq.verificationStatus !== 'verified' && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                              Needs Verification
+                            </span>
+                          )}
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                            pyq.matchStrength === 'Direct'
+                              ? 'bg-teal-100 text-teal-800'
+                              : pyq.matchStrength === 'Closely related'
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}>
+                            {pyq.matchStrength} Match
+                          </span>
+                        </div>
                       </div>
 
                       <p className="text-xs sm:text-sm text-slate-800 font-sans leading-relaxed mb-2.5">

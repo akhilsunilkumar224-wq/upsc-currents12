@@ -52,3 +52,20 @@ export function normalizeCanonicalUrl(rawUrl: string): string {
     return rawUrl.trim();
   }
 }
+
+/**
+ * Strictly checks whether text is in English (Latin script only; rejects Hindi/Devanagari
+ * and other non-Latin scripts such as Indic, Arabic, CJK, and Cyrillic).
+ */
+const NON_ENGLISH_SCRIPT_REGEX = /[\u0400-\u04FF\u0600-\u06FF\u0900-\u0D7F\u0E00-\u0EFF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+
+export function containsNonEnglishScript(text: string): boolean {
+  return NON_ENGLISH_SCRIPT_REGEX.test(text);
+}
+
+export function isStrictlyEnglishText(text: string): boolean {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return false;
+  if (NON_ENGLISH_SCRIPT_REGEX.test(trimmed)) return false;
+  return /[a-zA-Z]{2,}/.test(trimmed);
+}

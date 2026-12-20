@@ -218,7 +218,7 @@ export const ArticleChatDrawer: React.FC<ArticleChatDrawerProps> = ({
       {/* Strict Mentor Notice */}
       <div className="px-3.5 py-1.5 bg-amber-50/80 border-b border-amber-200/60 text-[11px] text-amber-900 flex items-center justify-between">
         <span className="truncate">
-          Strict UPSC CSE Mentor • Grounded in this article & GS Syllabus
+          Article-scoped AI Mentor • Practice MCQs are AI-generated, not PYQs
         </span>
       </div>
 

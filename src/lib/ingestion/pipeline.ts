@@ -1,66 +1,64 @@
-// Daily News Ingestion and UPSC CSE Syllabus Mapping Pipeline
+// Daily News Ingestion Pipeline (Canonical Stage 0 -> Staged AI Pipeline)
+// - Bounded worker pool (no unbounded Promise.all, no silent .slice(0, 6) drop)
+// - Accurate queued/deferred/excluded/needsReview/failed audit counts
+// - Idempotent URL canonicalization and content-hash cache checks
+// - Never assigns fake confidence (0.95) or fake reviewStatus ('verified')
+
+import crypto from 'node:crypto';
 import { GenericRssAdapter } from './adapters/generic-rss-adapter';
-import { RawIngestedItem, SourceAdapter, normalizeCanonicalUrl } from './adapters/source-adapter';
-import { Article, IngestionRun, SourceType, SubjectType, GSPaperType, StageType, StaticBookMapping, PreviousQuestion } from '../types';
+import { RawIngestedItem, SourceAdapter, isStrictlyEnglishText, normalizeCanonicalUrl } from './adapters/source-adapter';
+import { ArticleSourceInfo, IngestionRun } from '../types';
 import { getIndiaDateString, formatToIstDateTime } from '../date-utils';
-import { findSyllabusByKeywords } from '../syllabus-data';
-import { getDb, saveArticle, recordIngestionRun, getSources } from '../db';
-import { analyzeArticleMultiSubject, DEEP_STUDY_PROMPT_VERSION } from '../classification/multi-subject-engine';
-import { buildMergedReferences } from '../classification/reclassify';
+import { getArticleByCanonicalUrl, getSources, recordIngestionRun, saveArticle } from '../db';
+import { runArticleAIPipeline } from '../ai/pipeline';
+import { sanitizeErrorMessage } from '../ai/security';
+
+export function getRegisteredAdapters(): SourceAdapter[] {
+  const timeoutMs = Math.max(3000, Number(process.env.HTTP_TIMEOUT_MS) || 10000);
+  const sources = getSources().filter(s => s.enabled && s.feedUrl);
+  return sources.map(
+    s => new GenericRssAdapter(s.code, s.name, s.type, s.feedUrl!, timeoutMs)
+  );
+}
 
 /**
- * Heuristic relevance filter: separates examinable UPSC topics from generic news.
+ * Bounded concurrency worker pool helper.
  */
-function isUPSCRelevant(title: string, excerpt: string): boolean {
-  const combined = `${title} ${excerpt}`.toLowerCase();
+export async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<void>
+): Promise<void> {
+  const limit = Math.max(1, Math.min(concurrency, items.length || 1));
+  let cursor = 0;
 
-  // Negative filters: routine crime, celebrity gossip, local accident, sports leagues
-  const negativePatterns = [
-    'bollywood', 'box office', 'horoscope', 'celebrity wedding',
-    'road accident kills', 'murder accused arrested', 'ipl auction',
-    't20 match highlights', 'viral video shows', 'lottery results'
-  ];
-
-  for (const neg of negativePatterns) {
-    if (combined.includes(neg)) return false;
+  async function next(): Promise<void> {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx], idx);
+    }
   }
 
-  // Positive filters: core syllabus concepts
-  const positiveSyllabusMatches = findSyllabusByKeywords(combined);
-  return positiveSyllabusMatches.length > 0;
+  await Promise.all(Array.from({ length: limit }, () => next()));
 }
 
-/**
- * Builds configured source adapters from database registry
- */
-export function getRegisteredAdapters(): SourceAdapter[] {
-  const sources = getSources().filter(s => s.enabled && s.feedUrl);
-  return sources.map(s => {
-    return new GenericRssAdapter(
-      s.code,
-      s.name,
-      s.type,
-      s.feedUrl!,
-      10000 // 10s bounded timeout
-    );
-  });
-}
-
-/**
- * Runs the daily ingestion pipeline.
- * Idempotent: Can be triggered multiple times without generating duplicate stories.
- */
-export async function runIngestionPipeline(): Promise<IngestionRun> {
+export async function runIngestionPipeline(options?: {
+  batchLimit?: number;
+  concurrency?: number;
+  maxItemsPerSource?: number;
+}): Promise<IngestionRun> {
   const runId = `run-${Date.now()}`;
   const startedAtUtc = new Date().toISOString();
   const adapters = getRegisteredAdapters();
 
-  const perSourceStatus: Record<string, { fetched: number; added: number; errors?: string; latencyMs: number }> = {};
-  let totalIngestedCount = 0;
+  const maxItemsPerSource = Math.max(1, Math.min(50, options?.maxItemsPerSource || Number(process.env.MAX_ITEMS_PER_SOURCE) || 10));
+  const batchLimit = Math.max(1, Math.min(100, options?.batchLimit || Number(process.env.INGESTION_BATCH_LIMIT) || 20));
+  const concurrency = Math.max(1, Math.min(5, options?.concurrency || Number(process.env.INGESTION_CONCURRENCY) || 2));
 
-  // Execute all source adapters concurrently with fault isolation
-  const results = await Promise.allSettled(adapters.map(adapter => adapter.fetchLatest(10)));
+  const perSourceStatus: IngestionRun['perSourceStatus'] = {};
 
+  // Stage 0: Fetch all enabled allowlisted sources with fault isolation
+  const results = await Promise.allSettled(adapters.map(adapter => adapter.fetchLatest(maxItemsPerSource)));
   const rawItemsByUrl = new Map<string, RawIngestedItem[]>();
 
   results.forEach((res, idx) => {
@@ -70,6 +68,10 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
       perSourceStatus[sourceCode] = {
         fetched: items.length,
         added: 0,
+        skipped: 0,
+        excluded: 0,
+        needsReview: 0,
+        failed: 0,
         errors: error,
         latencyMs
       };
@@ -85,46 +87,44 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
       perSourceStatus[adapter.sourceCode] = {
         fetched: 0,
         added: 0,
-        errors: res.reason?.message || 'Adapter execution rejected',
+        skipped: 0,
+        excluded: 0,
+        needsReview: 0,
+        failed: 0,
+        errors: sanitizeErrorMessage(res.reason, 'Adapter execution rejected'),
         latencyMs: 0
       };
     }
   });
 
-  // Process up to 6 unique stories concurrently for high-speed responsiveness
-  const uniqueEntries = Array.from(rawItemsByUrl.entries()).slice(0, 6);
+  // Deduplicate and compute explicit batch vs deferred counts (no silent truncation!)
+  const allUniqueEntries = Array.from(rawItemsByUrl.entries());
+  const queuedEntries = allUniqueEntries.slice(0, batchLimit);
+  const deferredCount = Math.max(0, allUniqueEntries.length - queuedEntries.length);
 
-  await Promise.all(uniqueEntries.map(async ([canonicalUrl, items]) => {
+  let totalIngested = 0;
+  let excludedCount = 0;
+  let needsReviewCount = 0;
+  let failedCount = 0;
+
+  await runWithConcurrency(queuedEntries, concurrency, async ([canonicalUrl, items]) => {
+    const primaryItem = items.find(i => i.sourceType === 'official_primary') || items[0];
+    const srcStats = perSourceStatus[primaryItem.sourceCode];
+
     try {
-      const primaryItem = items.find((i: RawIngestedItem) => i.sourceType === 'official_primary') || items[0];
-
-      // Run through Unified AI / Semantic Graph Multi-Subject Classifier
-      const aiResult = await analyzeArticleMultiSubject(primaryItem.title, primaryItem.excerpt, primaryItem.sourceName);
-      if (!aiResult.isUPSCRelevant) {
+      // Strictly English-only guard (defense in depth)
+      if (!isStrictlyEnglishText(primaryItem.title) || (primaryItem.excerpt && !isStrictlyEnglishText(primaryItem.excerpt))) {
+        excludedCount++;
+        if (srcStats) srcStats.excluded = (srcStats.excluded || 0) + 1;
         return;
       }
 
-      const primarySubject = aiResult.primarySubject;
-      const paper = aiResult.paper;
-      const topic = aiResult.topic;
-      const subtopic = aiResult.subtopic;
-      const stage = aiResult.stage;
-
-      // Canonical India edition date based on publication time
+      const existing = getArticleByCanonicalUrl(canonicalUrl);
+      const idHash = crypto.createHash('sha256').update(canonicalUrl).digest('hex').slice(0, 16);
+      const articleId = existing?.id || `art-${primaryItem.sourceCode}-${idHash}`;
       const editionDateIndia = getIndiaDateString(primaryItem.publishedAtUtc);
 
-      // Clean stable article ID from hash or canonical
-      const idSlug = canonicalUrl.replace(/[^a-zA-Z0-9]/g, '-').slice(-32);
-      const articleId = `art-${primaryItem.sourceCode}-${idSlug}`;
-
-      // Merge verified static pointers + Gemini book suggestions and PYQs
-      const { staticBookMappings, previousQuestions } = buildMergedReferences(
-        articleId,
-        primaryItem.excerpt,
-        aiResult
-      );
-
-      const sourceInfos = items.map((i: RawIngestedItem) => ({
+      const sourceInfos: ArticleSourceInfo[] = items.map(i => ({
         sourceId: i.sourceId,
         sourceName: i.sourceName,
         sourceType: i.sourceType,
@@ -133,81 +133,72 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
         isPrimary: i.sourceType === 'official_primary'
       }));
 
-      const article: Article = {
-        id: articleId,
+      const result = await runArticleAIPipeline({
+        articleId,
         title: primaryItem.title,
-        canonicalUrl,
+        excerpt: primaryItem.excerpt,
         publisher: primaryItem.sourceName,
+        canonicalUrl,
         publishedAtUtc: primaryItem.publishedAtUtc,
         publishedAtIstFormatted: formatToIstDateTime(primaryItem.publishedAtUtc),
-        ingestedAtUtc: new Date().toISOString(),
-        excerpt: primaryItem.excerpt,
-        language: 'en',
         editionDateIndia,
-        isSample: false,
         sources: sourceInfos,
-        classification: {
-          id: `c-${articleId}`,
-          articleId,
-          primarySubject,
-          secondarySubjects: aiResult.secondarySubjects || [],
-          correlatedSubjects: aiResult.correlatedSubjects || [primarySubject],
-          papers: aiResult.papers || [paper],
-          topicCorrelations: aiResult.topicCorrelations || [],
-          topic,
-          subtopic,
-          stage,
-          paper,
-          syllabusCodes: aiResult.syllabusCodes || [],
-          officialSyllabusPhrase: aiResult.officialSyllabusPhrase,
-          syllabusConnectionExplanation: aiResult.syllabusConnectionExplanation,
-          importanceScore: aiResult.importanceScore,
-          importanceReason: aiResult.importanceReason,
-          tags: aiResult.tags,
-          confidence: 0.95,
-          rationale: aiResult.rationale
-        },
-        studyAnalysis: {
-          id: `sa-${articleId}`,
-          articleId,
-          quickBrief: aiResult.quickBrief,
-          whyItMatters: aiResult.whyItMatters,
-          prelimsReady: aiResult.prelimsNotes,
-          mainsReady: aiResult.mainsReady,
-          essayConnection: aiResult.essayConnection,
-          quickRevision: aiResult.quickRevision,
-          citations: [
-            {
-              claim: primaryItem.title,
-              sourceTitle: primaryItem.sourceName,
-              sourceUrl: canonicalUrl
-            }
-          ],
-          modelVersion: aiResult.classifierUsed,
-          promptVersion: aiResult.classifierUsed.startsWith('Gemini AI')
-            ? DEEP_STUDY_PROMPT_VERSION
-            : 'semantic-graph-fallback',
-          reviewStatus: 'verified'
-        },
-        staticBookMappings,
-        previousQuestions
-      };
+        existingArticle: existing
+      });
 
-      saveArticle(article);
-      totalIngestedCount++;
-
-      const srcCode = primaryItem.sourceCode;
-      if (perSourceStatus[srcCode]) {
-        perSourceStatus[srcCode].added += 1;
+      if (result.outcome === 'cache_hit') {
+        if (srcStats) srcStats.skipped = (srcStats.skipped || 0) + 1;
+        return;
       }
-    } catch (itemErr) {
-      console.error('Error processing ingested item:', itemErr);
+
+      if (result.outcome === 'excluded') {
+        excludedCount++;
+        if (srcStats) srcStats.excluded = (srcStats.excluded || 0) + 1;
+        return;
+      }
+
+      if (result.outcome === 'failed') {
+        failedCount++;
+        if (srcStats) {
+          srcStats.failed = (srcStats.failed || 0) + 1;
+          srcStats.errors = [srcStats.errors, result.errors[0]].filter(Boolean).join('; ');
+        }
+        return;
+      }
+
+      if (result.article && result.shouldPersist) {
+        saveArticle(result.article);
+        totalIngested++;
+        if (srcStats) srcStats.added += 1;
+        if (result.status === 'needs_review') {
+          needsReviewCount++;
+          if (srcStats) srcStats.needsReview = (srcStats.needsReview || 0) + 1;
+        }
+      } else {
+        if (srcStats) srcStats.skipped = (srcStats.skipped || 0) + 1;
+        if (result.status === 'needs_review') {
+          needsReviewCount++;
+          if (srcStats) srcStats.needsReview = (srcStats.needsReview || 0) + 1;
+        }
+      }
+    } catch (itemErr: unknown) {
+      failedCount++;
+      const msg = sanitizeErrorMessage(itemErr, 'Error processing ingested item');
+      if (srcStats) {
+        srcStats.failed = (srcStats.failed || 0) + 1;
+        srcStats.errors = [srcStats.errors, msg].filter(Boolean).join('; ');
+      }
     }
-  }));
+  });
 
   const completedAtUtc = new Date().toISOString();
-  const hasErrors = Object.values(perSourceStatus).some(s => !!s.errors);
-  const status = hasErrors && totalIngestedCount === 0 ? 'failure' : hasErrors ? 'partial_failure' : 'success';
+  const hasSourceErrors = Object.values(perSourceStatus).some(s => Boolean(s.errors));
+  const status: IngestionRun['status'] =
+    hasSourceErrors && totalIngested === 0 && failedCount > 0
+      ? 'failure'
+      : hasSourceErrors || failedCount > 0
+      ? 'partial_failure'
+      : 'success';
 
   const run: IngestionRun = {
     id: runId,
@@ -215,7 +206,12 @@ export async function runIngestionPipeline(): Promise<IngestionRun> {
     completedAtUtc,
     status,
     perSourceStatus,
-    totalIngested: totalIngestedCount
+    totalIngested,
+    queuedCount: queuedEntries.length,
+    deferredCount,
+    excludedCount,
+    needsReviewCount,
+    failedCount
   };
 
   recordIngestionRun(run);

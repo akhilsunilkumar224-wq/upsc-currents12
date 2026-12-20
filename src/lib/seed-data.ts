@@ -5,7 +5,7 @@
 import { Article } from './types';
 import { getCurrentIndiaDateString, formatToIstDateTime } from './date-utils';
 import { saveArticle, getDb } from './db';
-import { VERIFIED_QUESTION_BANK } from './pyq-bank';
+import { QUESTION_BANK_RECORDS } from './pyq-bank';
 
 export function initializeCuratedSeedData() {
   const db = getDb();
@@ -198,16 +198,16 @@ export function initializeCuratedSeedData() {
           chapterNumber: 14,
           chapterTitle: 'Centre-State Relations',
           topicTitle: 'Inter-State Water Disputes (Article 262 and 1956 Act)',
-          verified: true,
-          verificationSource: 'Curriculum Index - Part II Federal System',
-          verificationStatusText: 'Verified against Standard Reference on Indian Polity, Chapter 14: "Centre-State Relations"',
-          confidence: 'verified',
+          verified: false,
+          verificationSource: undefined,
+          verificationStatusText: 'Sample conceptual link; exact edition/chapter reference needs verification',
+          confidence: 'suggested_needs_verification',
           notes: 'Focus on Entry 17 State List vs Entry 56 Union List and the powers of Parliament.'
         }
       ],
       previousQuestions: [
-        VERIFIED_QUESTION_BANK[0], // Finance Commission (GS2)
-        VERIFIED_QUESTION_BANK[9]  // UPPSC Inter-State Council
+        QUESTION_BANK_RECORDS[0], // Finance Commission (GS2 — pending PDF verification)
+        QUESTION_BANK_RECORDS[9]  // UPPSC Inter-State Council (State PSC — pending PDF verification)
       ]
     },
 
@@ -369,15 +369,15 @@ export function initializeCuratedSeedData() {
           resourceName: 'Foundational Reference on Indian Economy',
           edition: 'Core Conceptual Framework',
           topicTitle: 'Monetary Policy Framework and Instruments',
-          verified: true,
-          verificationSource: 'Curriculum Index - Macroeconomic Policy',
-          verificationStatusText: 'Verified against Foundational Reference on Indian Economy: "Monetary Policy & Central Banking"',
-          confidence: 'verified',
+          verified: false,
+          verificationSource: undefined,
+          verificationStatusText: 'Sample conceptual link; exact edition/chapter reference needs verification',
+          confidence: 'suggested_needs_verification',
           notes: 'Review qualitative vs quantitative instruments (Repo, CRR, SLR, OMO, SDF).'
         }
       ],
       previousQuestions: [
-        VERIFIED_QUESTION_BANK[1] // Monetary Policy Committee Prelims 2022
+        QUESTION_BANK_RECORDS[1] // Monetary Policy Committee Prelims 2022 (pending PDF verification)
       ]
     },
 
@@ -539,16 +539,16 @@ export function initializeCuratedSeedData() {
           resourceName: 'Standard Ecological Studies Guide',
           edition: 'Environmental Conservation Series',
           topicTitle: 'Aquatic Ecosystems, Ramsar Convention and Wetlands Management',
-          verified: true,
-          verificationSource: 'Curriculum Index - Aquatic Ecosystems',
-          verificationStatusText: 'Verified against Standard Ecological Studies Guide: "Wetlands & Aquatic Biodiversity"',
-          confidence: 'verified',
+          verified: false,
+          verificationSource: undefined,
+          verificationStatusText: 'Sample conceptual link; exact edition/chapter reference needs verification',
+          confidence: 'suggested_needs_verification',
           notes: 'Review criteria for Ramsar recognition and the difference between national parks, sanctuaries, and wetland conservation reserves.'
         }
       ],
       previousQuestions: [
-        VERIFIED_QUESTION_BANK[3], // Wildlife Protection Act Prelims 2023
-        VERIFIED_QUESTION_BANK[8]  // Climate Finance Mains 2022
+        QUESTION_BANK_RECORDS[3], // Wildlife Protection Act Prelims 2023 (pending PDF verification)
+        QUESTION_BANK_RECORDS[8]  // Climate Finance Mains 2022 (pending PDF verification)
       ]
     },
 
@@ -721,7 +721,7 @@ export function initializeCuratedSeedData() {
         }
       ],
       previousQuestions: [
-        VERIFIED_QUESTION_BANK[6] // Mains 2023 GS3 Artificial Intelligence
+        QUESTION_BANK_RECORDS[6] // Mains 2023 GS3 Artificial Intelligence (pending PDF verification)
       ]
     }
   ];

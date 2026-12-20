@@ -21,6 +21,25 @@ export const StaleDataBanner: React.FC<StaleDataBannerProps> = ({
   latestAvailableDate,
   onSelectLatest
 }) => {
+  // Case 0: Viewing all editions (default immediate news feed)
+  if (currentEditionDate === 'ALL') {
+    if (hasSampleData) {
+      return (
+        <div className="bg-teal-50/70 border-b border-teal-200 px-4 py-2 text-xs text-teal-900">
+          <div className="max-w-7xl mx-auto flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Info className="w-4 h-4 text-teal-700 shrink-0" />
+              <span>
+                Showing <strong>all {articleCount} news items</strong> across all editions (includes sample case studies alongside ingested articles). Use the edition selector to filter by a single IST date.
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
+
   // Case 1: Empty edition today
   if (isToday && articleCount === 0) {
     return (

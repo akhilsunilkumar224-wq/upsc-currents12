@@ -7,13 +7,14 @@ import { ArticleCard } from '@/components/ArticleCard';
 import { ArticleDetailModal } from '@/components/ArticleDetailModal';
 import { QuickRevisionDeck } from '@/components/QuickRevisionDeck';
 import { SourcesModal } from '@/components/SourcesModal';
+import { GeminiSettingsModal } from '@/components/GeminiSettingsModal';
 import { StaleDataBanner } from '@/components/StaleDataBanner';
 import { Article, EditionInfo } from '@/lib/types';
 import { getCurrentIndiaDateString } from '@/lib/date-utils';
 import { BookOpen, RefreshCw, AlertCircle, BookmarkX, Sparkles } from 'lucide-react';
 
 export default function HomePage() {
-  const [currentEditionDate, setCurrentEditionDate] = useState<string>(getCurrentIndiaDateString());
+  const [currentEditionDate, setCurrentEditionDate] = useState<string>('ALL');
   const [editions, setEditions] = useState<EditionInfo[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
@@ -21,6 +22,9 @@ export default function HomePage() {
   // Navigation & View State
   const [activeTab, setActiveTab] = useState<'all' | 'saved' | 'revision'>('all');
   const [isSourcesModalOpen, setIsSourcesModalOpen] = useState(false);
+  const [isGeminiModalOpen, setIsGeminiModalOpen] = useState(false);
+  const [aiActive, setAiActive] = useState(false);
+  const [aiStatusLabel, setAiStatusLabel] = useState('AI Settings');
   
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -37,6 +41,10 @@ export default function HomePage() {
   const fetchEditionsList = async () => {
     try {
       const res = await fetch('/api/editions');
+      if (!res.ok) {
+        console.warn('Editions API returned status', res.status);
+        return;
+      }
       const data = await res.json();
       if (data.success && data.editions?.length > 0) {
         setEditions(data.editions);
@@ -64,6 +72,10 @@ export default function HomePage() {
       if (searchQuery.trim()) params.append('searchQuery', searchQuery.trim());
 
       const res = await fetch(`/api/articles?${params.toString()}`);
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || `Unable to load daily edition (HTTP ${res.status})`);
+      }
       const data = await res.json();
       if (data.success) {
         setArticles(data.articles || []);
@@ -77,8 +89,22 @@ export default function HomePage() {
     }
   };
 
+  const fetchAiStatus = async () => {
+    try {
+      const res = await fetch('/api/articles/reclassify');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success && data.config) {
+        const active = Boolean(data.config.hasGeminiKey && data.config.provider === 'gemini');
+        setAiActive(active);
+        setAiStatusLabel(active ? 'Gemini AI Configured' : 'Fallback Rules Mode');
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     fetchEditionsList();
+    fetchAiStatus();
   }, []);
 
   useEffect(() => {
@@ -148,7 +174,7 @@ export default function HomePage() {
   }, [articles]);
 
   const activeEdition = editions.find(e => e.dateIndia === currentEditionDate);
-  const isToday = activeEdition?.isToday ?? (currentEditionDate === getCurrentIndiaDateString());
+  const isToday = currentEditionDate === 'ALL' ? false : (activeEdition?.isToday ?? (currentEditionDate === getCurrentIndiaDateString()));
   const hasSampleData = activeEdition?.isSampleEdition || articles.some(a => a.isSample);
   const latestAvailable = editions.find(e => e.articleCount > 0)?.dateIndia;
 
@@ -162,11 +188,14 @@ export default function HomePage() {
         onSelectEdition={(d) => setCurrentEditionDate(d)}
         onRefresh={handleRefresh}
         isRefreshing={isRefreshing}
-        lastRefreshedUtc={activeEdition?.lastRefreshedUtc}
+        lastRefreshedUtc={activeEdition?.lastRefreshedUtc || editions.find(e => e.articleCount > 0)?.lastRefreshedUtc}
         activeTab={activeTab}
         onTabChange={(t) => setActiveTab(t)}
         savedCount={savedCount}
         onOpenSourcesModal={() => setIsSourcesModalOpen(true)}
+        onOpenGeminiModal={() => setIsGeminiModalOpen(true)}
+        aiActive={aiActive}
+        aiStatusLabel={aiStatusLabel}
       />
 
       {/* Stale / Past / Sample Data Notice */}
@@ -331,6 +360,21 @@ export default function HomePage() {
       {/* Configured Sources Modal */}
       {isSourcesModalOpen && (
         <SourcesModal onClose={() => setIsSourcesModalOpen(false)} />
+      )}
+
+      {/* AI Settings Modal */}
+      {isGeminiModalOpen && (
+        <GeminiSettingsModal
+          onClose={() => {
+            setIsGeminiModalOpen(false);
+            fetchAiStatus();
+          }}
+          onReclassified={() => {
+            fetchEditionsList();
+            fetchArticlesData();
+            fetchAiStatus();
+          }}
+        />
       )}
 
       {/* Footer */}

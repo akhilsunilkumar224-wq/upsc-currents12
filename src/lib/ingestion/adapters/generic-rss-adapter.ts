@@ -1,7 +1,30 @@
-// Generic RSS/Atom Feed Source Adapter with Bounded Timeout and Error Isolation
+// Generic RSS/Atom Feed Source Adapter with Bounded Timeout, Entity Decoding, and Error Isolation
 import { XMLParser } from 'fast-xml-parser';
-import { SourceAdapter, SourceAdapterResult, RawIngestedItem, normalizeCanonicalUrl } from './source-adapter';
+import { SourceAdapter, SourceAdapterResult, RawIngestedItem, isStrictlyEnglishText, normalizeCanonicalUrl } from './source-adapter';
 import { SourceType } from '../../types';
+
+const MAX_EXCERPT_CHARS = 1200;
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 128 ? String.fromCharCode(n) : ' ';
+    });
+}
+
+function stripBoilerplate(text: string): string {
+  return decodeHtmlEntities(text.replace(/<[^>]*>?/gm, ' '))
+    .replace(/\b(Read more|Click here to read more|Also read|Subscribe to .*?)\b\.?/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export class GenericRssAdapter implements SourceAdapter {
   constructor(
@@ -21,7 +44,7 @@ export class GenericRssAdapter implements SourceAdapter {
       const response = await fetch(this.feedUrl, {
         signal: controller.signal,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) UPSC-Affairs-Study-Platform/1.0',
+          'User-Agent': 'UPSC-Currents-Study-Platform/2.0 (Educational RSS Reader)',
           'Accept': 'application/rss+xml, application/xml, text/xml, */*'
         }
       });
@@ -44,7 +67,6 @@ export class GenericRssAdapter implements SourceAdapter {
       });
       const parsed = parser.parse(xmlText);
 
-      // Support RSS 2.0 and Atom feeds
       let rawItems: any[] = [];
       if (parsed?.rss?.channel?.item) {
         rawItems = Array.isArray(parsed.rss.channel.item)
@@ -59,7 +81,8 @@ export class GenericRssAdapter implements SourceAdapter {
       const items: RawIngestedItem[] = [];
 
       for (const item of rawItems.slice(0, limit)) {
-        const title = (item.title?.['#text'] || item.title || '').toString().trim();
+        const rawTitle = (item.title?.['#text'] || item.title || '').toString();
+        const title = stripBoilerplate(rawTitle);
         let link = '';
         if (typeof item.link === 'string') {
           link = item.link;
@@ -71,17 +94,20 @@ export class GenericRssAdapter implements SourceAdapter {
 
         if (!title || !link) continue;
 
-        // Extract pubDate
-        let pubDateStr = item.pubDate || item.published || item.updated || new Date().toISOString();
+        const pubDateStr = item.pubDate || item.published || item.updated || new Date().toISOString();
         let pubDate = new Date(pubDateStr);
         if (isNaN(pubDate.getTime())) {
           pubDate = new Date();
         }
 
-        // Clean description/excerpt (strip HTML tags)
-        let desc = item.description || item.summary || item.content?.['#text'] || '';
+        let desc = item.description || item.summary || item.content?.['#text'] || item.content || '';
         if (typeof desc !== 'string') desc = '';
-        const cleanDesc = desc.replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim();
+        const cleanDesc = stripBoilerplate(desc).slice(0, MAX_EXCERPT_CHARS);
+
+        // Strictly English-only ingestion: skip Hindi/Devanagari or other non-English items
+        if (!isStrictlyEnglishText(title) || (cleanDesc && !isStrictlyEnglishText(cleanDesc))) {
+          continue;
+        }
 
         items.push({
           sourceId: `src-${this.sourceCode}`,
@@ -91,7 +117,7 @@ export class GenericRssAdapter implements SourceAdapter {
           title,
           canonicalUrl: normalizeCanonicalUrl(link),
           publishedAtUtc: pubDate.toISOString(),
-          excerpt: cleanDesc.slice(0, 300)
+          excerpt: cleanDesc
         });
       }
 
@@ -104,7 +130,7 @@ export class GenericRssAdapter implements SourceAdapter {
       return {
         sourceCode: this.sourceCode,
         items: [],
-        error: err.name === 'AbortError' ? 'Feed request timed out' : err.message || 'Unknown network error',
+        error: err?.name === 'AbortError' ? 'Feed request timed out' : (err?.message || 'Unknown network error'),
         latencyMs: Date.now() - startTime
       };
     }

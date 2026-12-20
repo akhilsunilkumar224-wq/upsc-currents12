@@ -1,4 +1,5 @@
-// UPSC CSE Study Platform - Domain Data Types and Interfaces
+// UPSC CSE Study Platform — Canonical Domain Data Types & Contracts
+// Schema Version: 2.0.0
 
 export type StageType = 'Prelims' | 'Mains' | 'Essay' | 'Prelims & Mains' | 'All Stages';
 
@@ -23,7 +24,76 @@ export type SourceType = 'official_primary' | 'reputable_journalism';
 
 export type MatchStrength = 'Direct' | 'Closely related' | 'Background concept';
 
-export type ReviewStatus = 'verified' | 'curated_sample' | 'needs_review' | 'flagged';
+export type RelevanceDecisionType = 'include' | 'exclude' | 'needs_review';
+
+export type ConfidenceLevel = 'high' | 'medium' | 'low';
+
+export type EvidenceType = 'reported_fact' | 'verified_context' | 'analysis' | 'uncertainty';
+
+export type AIProcessingStatus =
+  | 'pending'
+  | 'processing'
+  | 'validated'
+  | 'needs_review'
+  | 'failed'
+  | 'excluded';
+
+export type ReviewStatus =
+  | 'verified'          // Human-verified against official sources
+  | 'ai_validated'      // AI-generated and passed automated schema/registry/semantic validation (NOT human-verified)
+  | 'curated_sample'    // Pre-built sample/demonstration editorial data
+  | 'needs_review'      // Ambiguous, low confidence, incomplete evidence, or validation warning
+  | 'pending'           // Awaiting processing
+  | 'processing'        // Currently processing
+  | 'failed'            // Processing failed
+  | 'excluded'          // Filtered out as non-UPSC-relevant
+  | 'flagged';          // Disputed via user report
+
+export type VerificationState = 'verified' | 'needs_review' | 'unverified';
+
+export interface EvidenceClaim {
+  claim: string;
+  evidenceQuote: string;
+  sourceId: string;
+  evidenceType: EvidenceType;
+  verifiedSpan?: boolean;
+}
+
+export interface TokenUsage {
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostUsd?: number;
+}
+
+export interface AIValidationResult {
+  valid: boolean;
+  status: AIProcessingStatus;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface AIProcessingMetadata {
+  schemaVersion: string;
+  promptVersion: string;
+  syllabusVersion: string;
+  taxonomyVersion: string;
+  referenceBankVersion: string;
+  modelPolicyVersion: string;
+  contentHash: string;
+  cacheKey: string;
+  classifierUsed: string;
+  modelsUsed: string[];
+  validationStatus: AIProcessingStatus;
+  validationErrors: string[];
+  validationWarnings: string[];
+  needsReview: boolean;
+  tokenUsage: TokenUsage;
+  latencyMs: number;
+  retries: number;
+  cacheHit: boolean;
+  generatedAt: string;
+}
 
 export interface Source {
   id: string;
@@ -50,11 +120,13 @@ export interface ClaimCitation {
   claim: string;
   sourceTitle: string;
   sourceUrl: string;
+  evidenceQuote?: string;
+  evidenceType?: EvidenceType;
   paragraphIndex?: number;
 }
 
 export interface MultidimensionalAngle {
-  dimension: string; // e.g. "Constitutional & Federal", "Economic & Fiscal", "Socio-Environmental"
+  dimension: string;
   points: string[];
 }
 
@@ -63,23 +135,26 @@ export interface AnswerFramework {
   bodyPoints: string[];
   practicalWayForward: string;
   conclusion: string;
-  valueAddition?: string[]; // Committees, best practices, data/indices
-  suggestedWordLimit: string;
-  suggestedTime: string;
+  valueAddition?: string[];
+  suggestedWordLimit?: string | number;
+  suggestedTime?: string;
 }
 
-export interface EssayAngle {
+export interface EssayConnection {
   broaderTheme: string;
   angles: string[];
   thesisStatement: string;
   dimensions: string[];
 }
 
+// Legacy alias kept for UI compatibility
+export type EssayAngle = EssayConnection;
+
 export interface PrelimsNotes {
   staticConcepts: string[];
-  institutionalStatus?: string[]; // Statutory/constitutional/executive, regulatory vs advisory, composition, powers
-  dataReportsIndices?: string[];  // Key data, reports, indices, schemes, maps, species, places, personalities
-  oneLinerFacts?: string[];       // Crisp option-ready facts for Prelims MCQs
+  institutionalStatus?: string[];
+  dataReportsIndices?: string[];
+  oneLinerFacts?: string[];
   keyFacts: string[];
   institutionsOrLaws: string[];
   commonConfusions: string[];
@@ -91,7 +166,7 @@ export interface QuickRevisionRecap {
   prelimsTakeaway: string;
   mainsAngle: string;
   keyCaveat: string;
-  bulletRecap?: string[]; // 6-10 bullet/flowchart summary readable in 60-90s
+  bulletRecap?: string[];
 }
 
 export interface FactAnalysisUncertainty {
@@ -100,7 +175,80 @@ export interface FactAnalysisUncertainty {
   uncertainties: string[];
 }
 
-export interface StudyAnalysis {
+export interface RelevanceDecision {
+  isUPSCRelevant: boolean;
+  relevanceDecision: RelevanceDecisionType;
+  relevanceReason: string;
+  relevanceEvidence: EvidenceClaim[];
+}
+
+export interface ArticleClassificationResult {
+  isUPSCRelevant: boolean;
+  relevanceDecision: RelevanceDecisionType;
+  relevanceReason: string;
+  primarySubject: SubjectType | null;
+  secondarySubjects: SubjectType[];
+  paper: GSPaperType | null;
+  papers: GSPaperType[];
+  topic: string;
+  subtopic: string;
+  syllabusCodes: string[];
+  officialSyllabusPhrase: string;
+  syllabusConnectionExplanation: string;
+  stage: StageType;
+  importanceScore: number;
+  importanceReason: string;
+  tags: string[];
+  rationale: string;
+  confidence: number;
+  confidenceLevel: ConfidenceLevel;
+  needsReview: boolean;
+  unmappedTopic: boolean;
+  evidenceRefs: EvidenceClaim[];
+}
+
+export interface ArticleEvidencePack {
+  quickBrief: {
+    factualSummary: string;
+    whatHappened: string;
+    whoAffected: string;
+    whereWhen: string;
+    immediateTrigger?: string;
+    whyInEdition: string;
+  };
+  whyItMatters: {
+    underlyingIssue: string;
+    currentSignificance: string;
+    reportedFactVsAnalysis: string;
+    factAnalysisUncertainty: FactAnalysisUncertainty;
+    uncertaintiesAndContext: string;
+  };
+  evidenceClaims: EvidenceClaim[];
+}
+
+export interface SyllabusMappingResult {
+  primaryPaper: GSPaperType | null;
+  papers: GSPaperType[];
+  syllabusCodes: string[];
+  officialSyllabusPhrase: string;
+  syllabusConnectionExplanation: string;
+  topicCorrelations: SubjectCorrelation[];
+  unmapped: boolean;
+  confidence: ConfidenceLevel;
+  needsReview: boolean;
+  errors: string[];
+}
+
+export interface MainsAnalysis {
+  gsPaper: GSPaperType;
+  syllabusHeading: string;
+  dimensions: MultidimensionalAngle[];
+  answerFramework: AnswerFramework;
+  stakeholderImpacts: string[];
+  practicalWayForward: string[];
+}
+
+export interface ArticleStudyAnalysis {
   id: string;
   articleId: string;
   quickBrief: {
@@ -119,56 +267,65 @@ export interface StudyAnalysis {
     uncertaintiesAndContext: string;
   };
   prelimsReady: PrelimsNotes;
-  mainsReady: {
-    gsPaper: GSPaperType;
-    syllabusHeading: string;
-    dimensions: MultidimensionalAngle[];
-    answerFramework: AnswerFramework;
-    stakeholderImpacts: string[];
-    practicalWayForward: string[];
-  };
-  essayConnection?: EssayAngle;
+  mainsReady: MainsAnalysis;
+  essayConnection?: EssayConnection | null;
   quickRevision: QuickRevisionRecap;
   citations: ClaimCitation[];
+  evidenceClaims?: EvidenceClaim[];
   modelVersion: string;
   promptVersion: string;
   reviewStatus: ReviewStatus;
+  validationStatus?: AIProcessingStatus;
+  validationErrors?: string[];
+  aiMetadata?: AIProcessingMetadata;
 }
 
-export interface StaticBookMapping {
+// Legacy alias kept for UI compatibility
+export type StudyAnalysis = ArticleStudyAnalysis;
+
+export interface StaticReferenceRecord {
   id: string;
   articleId: string;
-  resourceName: string; // e.g. "Indian Polity by M. Laxmikanth"
-  edition: string;      // e.g. "7th Edition (McGraw Hill)"
+  resourceName: string;
+  edition: string;
   chapterNumber?: number;
   chapterTitle?: string;
   topicTitle?: string;
   verified: boolean;
   verificationSource?: string;
-  verificationStatusText: string; // e.g. "Verified against Laxmikanth 7th Ed, Ch. 22" or "Suggested static link; chapter reference needs verification"
-  confidence: 'verified' | 'suggested_needs_verification';
+  verificationStatusText: string;
+  confidence: 'verified' | 'suggested_needs_verification' | 'unavailable';
   notes?: string;
 }
 
-export interface PreviousQuestion {
+// Legacy alias kept for UI compatibility
+export type StaticBookMapping = StaticReferenceRecord;
+
+export interface PYQRecord {
   id: string;
   articleId?: string;
   examAuthority: 'UPSC' | 'State PSC';
-  stateOrCommission?: string; // e.g. "UPPSC", "BPSC", "KPSC"
-  examName: string;           // "Civil Services Examination", "Combined State Upper Subordinate"
+  stateOrCommission?: string;
+  examName: string;
   year: number;
   stage: 'Prelims' | 'Mains';
-  paper: string;              // "General Studies Paper I", "GS Paper II", "GS Paper III"
+  paper: string;
   questionNumber?: number;
   topic: string;
   questionText: string;
   exactOrParaphrased: 'exact' | 'paraphrased';
-  sourceReference: string;    // "UPSC Official CSE Prelims 2023 GS Paper 1, Question 47"
-  rightsStatus: string;       // "Official Examination Record (Public Domain)"
+  sourceReference: string;
+  sourceUrl?: string;
+  rightsStatus: string;
   relatedWhy: string;
   matchStrength: MatchStrength;
   syllabusCode?: string;
+  verificationStatus?: VerificationState;
+  provenanceNotes?: string;
 }
+
+// Legacy alias kept for UI compatibility
+export type PreviousQuestion = PYQRecord;
 
 export interface SubjectCorrelation {
   subject: SubjectType;
@@ -185,9 +342,9 @@ export interface ArticleClassification {
   articleId: string;
   primarySubject: SubjectType;
   secondarySubjects: SubjectType[];
-  correlatedSubjects?: SubjectType[]; // All correlated subjects (e.g. Polity + Science & Tech)
-  papers?: GSPaperType[];             // All correlated GS Papers (e.g. GS II + GS III)
-  topicCorrelations?: SubjectCorrelation[]; // Specific correlation for each subject
+  correlatedSubjects?: SubjectType[];
+  papers?: GSPaperType[];
+  topicCorrelations?: SubjectCorrelation[];
   topic: string;
   subtopic: string;
   stage: StageType;
@@ -195,11 +352,17 @@ export interface ArticleClassification {
   syllabusCodes: string[];
   officialSyllabusPhrase: string;
   syllabusConnectionExplanation: string;
-  importanceScore: number; // 1 to 5
+  importanceScore: number;
   importanceReason: string;
   tags: string[];
-  confidence: number; // 0.0 to 1.0
+  confidence: number;
+  confidenceLevel?: ConfidenceLevel;
   rationale: string;
+  relevanceDecision?: RelevanceDecisionType;
+  relevanceReason?: string;
+  needsReview?: boolean;
+  unmappedTopic?: boolean;
+  evidenceRefs?: EvidenceClaim[];
 }
 
 export interface Article {
@@ -212,13 +375,15 @@ export interface Article {
   ingestedAtUtc: string;
   excerpt: string;
   language: string;
-  editionDateIndia: string; // YYYY-MM-DD
+  editionDateIndia: string;
   isSample: boolean;
+  contentHash?: string;
+  aiProcessingStatus?: AIProcessingStatus;
   sources: ArticleSourceInfo[];
   classification: ArticleClassification;
-  studyAnalysis: StudyAnalysis;
-  staticBookMappings: StaticBookMapping[];
-  previousQuestions: PreviousQuestion[];
+  studyAnalysis: ArticleStudyAnalysis;
+  staticBookMappings: StaticReferenceRecord[];
+  previousQuestions: PYQRecord[];
   isBookmarked?: boolean;
 }
 
@@ -230,21 +395,60 @@ export interface IngestionRun {
   perSourceStatus: Record<string, {
     fetched: number;
     added: number;
+    skipped?: number;
+    excluded?: number;
+    needsReview?: number;
+    failed?: number;
     errors?: string;
     latencyMs: number;
   }>;
   totalIngested: number;
+  queuedCount?: number;
+  deferredCount?: number;
+  excludedCount?: number;
+  needsReviewCount?: number;
+  failedCount?: number;
   errorMessage?: string;
 }
 
+export interface ReclassificationJob {
+  id: string;
+  startedAtUtc: string;
+  completedAtUtc?: string;
+  status: 'running' | 'completed' | 'paused' | 'failed';
+  dryRun: boolean;
+  batchSize: number;
+  cursorOffset: number;
+  totalCount: number;
+  processedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  excludedCount: number;
+  needsReviewCount: number;
+  lastError?: string;
+}
+
 export interface EditionInfo {
-  dateIndia: string; // YYYY-MM-DD
-  formattedDate: string; // e.g. "Sunday, 22 November 2026"
+  dateIndia: string;
+  formattedDate: string;
   articleCount: number;
   isToday: boolean;
   isSampleEdition: boolean;
   lastRefreshedUtc: string;
   hasErrors: boolean;
+}
+
+export interface SyllabusMetadata {
+  syllabusVersion: string;
+  sourceUrl: string;
+  examPageUrl: string;
+  sourcePublishedDate: string;
+  retrievedAt: string;
+  effectiveFrom: string;
+  contentHash: string;
+  reviewStatus: VerificationState;
+  disclaimer: string;
 }
 
 export interface SyllabusItem {
@@ -256,6 +460,7 @@ export interface SyllabusItem {
   officialPhrase: string;
   subtopics: string[];
   keywords: string[];
+  negativeKeywords?: string[];
 }
 
 export interface ReferenceBook {

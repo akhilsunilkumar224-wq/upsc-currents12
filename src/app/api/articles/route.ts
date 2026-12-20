@@ -10,7 +10,11 @@ export async function GET(request: NextRequest) {
     initializeCuratedSeedData();
     const searchParams = request.nextUrl.searchParams;
 
-    const editionDateIndia = searchParams.get('editionDateIndia') || getCurrentIndiaDateString();
+    const rawEdition = searchParams.get('editionDateIndia');
+    const editionDateIndia =
+      rawEdition === 'ALL'
+        ? undefined
+        : rawEdition || getCurrentIndiaDateString();
     const subject = searchParams.get('subject') || undefined;
     const stage = searchParams.get('stage') || undefined;
     const paper = searchParams.get('paper') || undefined;
