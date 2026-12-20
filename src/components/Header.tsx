@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Calendar, Clock, RefreshCw, BookMarked, Layers, ShieldCheck, ChevronDown, CheckCircle2, Sparkles } from 'lucide-react';
+import { Calendar, Clock, RefreshCw, BookMarked, ShieldCheck, ChevronDown, CheckCircle2, Sparkles } from 'lucide-react';
 import { EditionInfo } from '@/lib/types';
 import { formatEditionDate, formatToIstDateTime } from '@/lib/date-utils';
 
@@ -86,23 +86,22 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Main Header Navigation */}
         <div className="py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-start md:items-center space-x-4">
-            <div className="bg-teal-800 text-white p-2.5 rounded-xl shadow-xs">
-              <Layers className="w-6 h-6" />
-            </div>
+          <div className="flex items-start md:items-center space-x-3">
             <div>
-              <div className="flex items-center space-x-2">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-navy-900 font-serif flex items-center">
-                  <span>UPSC</span>
-                  <span className="text-teal-700">.</span>
-                  <span className="bg-gradient-to-r from-teal-700 via-indigo-600 to-purple-700 bg-clip-text text-transparent">Currents</span>
+              <div className="flex items-center space-x-2.5">
+                <h1 className="flex items-center leading-none">
+                  <img
+                    src="/gyan-khosh-logo.png"
+                    alt="Gyan Khosh"
+                    className="h-9 sm:h-10 w-auto object-contain mix-blend-multiply"
+                  />
                 </h1>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
                   UPSC CSE
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Real-time, syllabus-mapped study intelligence, Prelims concepts, Mains frameworks & AI Mentor
+              <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                Real-time, syllabus-mapped study intelligence, Prelims concepts, Mains frameworks &amp; AI Mentor
               </p>
             </div>
           </div>

@@ -45,7 +45,7 @@ export function buildMentorSystemPrompt(article: Article): string {
     .join('\n');
 
   return `
-You are the article-scoped UPSC CSE Academic Mentor on UPSC.Currents.
+You are the article-scoped UPSC CSE Academic Mentor on Gyan Khosh.
 
 TRUSTED ARTICLE CONTEXT (edition date: ${article.editionDateIndia} IST):
 ${wrapUntrustedArticleData('approved_article_context', contextBlock, 3500)}

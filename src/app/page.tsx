@@ -381,7 +381,7 @@ export default function HomePage() {
       <footer className="mt-auto border-t border-paper-200 bg-white py-6 text-xs text-slate-500 text-center">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center space-x-2">
-            <span className="font-semibold text-navy-900 font-serif">UPSC.Currents</span>
+            <img src="/gyan-khosh-logo.png" alt="Gyan Khosh" className="h-6 w-auto object-contain mix-blend-multiply" />
             <span>•</span>
             <span>Canonical Edition: Asia/Kolkata</span>
           </div>

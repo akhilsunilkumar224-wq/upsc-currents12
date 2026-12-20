@@ -329,7 +329,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
         </div>
 
         <div className="p-4 border-t border-paper-200 bg-paper-50 flex items-center justify-between text-xs text-slate-500">
-          <span>UPSC.Currents Staged Pipeline v1.0 • Schema v2.0</span>
+          <span>Gyan Khosh Staged Pipeline v1.0 • Schema v2.0</span>
           <button
             onClick={onClose}
             className="px-4 py-1.5 bg-navy-900 hover:bg-navy-800 text-white font-semibold rounded-lg text-xs transition cursor-pointer"
