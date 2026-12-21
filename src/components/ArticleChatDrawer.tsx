@@ -16,6 +16,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { Article } from '@/lib/types';
+import { getUserPreferredModel } from '@/lib/user-preferences-client';
 
 interface Message {
   id: string;
@@ -69,9 +70,13 @@ export const ArticleChatDrawer: React.FC<ArticleChatDrawerProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Initialize or reset chat on article change
+  // Initialize or reset chat on article change and pick up user's saved model preference
   useEffect(() => {
     if (isOpen) {
+      const preferred = getUserPreferredModel();
+      if (preferred) {
+        setActiveModel(preferred);
+      }
       if (messages.length === 0) {
         setMessages([
           {
@@ -119,12 +124,14 @@ export const ArticleChatDrawer: React.FC<ArticleChatDrawerProps> = ({
         text: m.text
       }));
 
+      const preferredModel = getUserPreferredModel();
       const res = await fetch(`/api/articles/${article.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
-          history
+          history,
+          ...(preferredModel ? { modelName: preferredModel } : {})
         })
       });
 

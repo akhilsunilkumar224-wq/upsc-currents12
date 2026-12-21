@@ -8,6 +8,8 @@ import {
   getStoredAdminKey,
   setStoredAdminKey
 } from '@/lib/admin-auth-client';
+import { ALLOWED_GEMINI_MODELS, isAllowedUserGeminiModel } from '@/lib/ai/gemini-models';
+import { getUserPreferredModel, setUserPreferredModel } from '@/lib/user-preferences-client';
 
 interface GeminiSettingsModalProps {
   onClose: () => void;
@@ -36,19 +38,29 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
 
   const [adminAuthRequired, setAdminAuthRequired] = useState(false);
   const [adminKey, setAdminKey] = useState('');
+  const [serverProvider, setServerProvider] = useState<'gemini' | 'deterministic-rules'>('deterministic-rules');
+  const [serverAutoClassifyNew, setServerAutoClassifyNew] = useState(true);
 
   useEffect(() => {
     setAdminKey(getStoredAdminKey());
+    const savedUserModel = getUserPreferredModel();
+    if (savedUserModel) {
+      setModelName(savedUserModel);
+    }
     async function loadConfig() {
       try {
         const res = await fetch('/api/articles/reclassify');
         const data = await res.json();
         if (data.success && data.config) {
+          const srvProvider = data.config.provider || 'deterministic-rules';
+          const srvAuto = Boolean(data.config.autoClassifyNew ?? true);
           setHasServerKey(Boolean(data.config.hasGeminiKey));
           setAdminAuthRequired(Boolean(data.config.adminAuthRequired));
-          setModelName(data.config.modelName || 'gemini-2.5-flash');
-          setAutoClassifyNew(Boolean(data.config.autoClassifyNew ?? true));
-          setActiveProvider(data.config.provider || 'deterministic-rules');
+          setModelName(savedUserModel || data.config.modelName || 'gemini-2.5-flash');
+          setAutoClassifyNew(srvAuto);
+          setServerAutoClassifyNew(srvAuto);
+          setActiveProvider(srvProvider);
+          setServerProvider(srvProvider);
         }
       } catch {
         setSaveMessage({ success: false, text: 'Could not load current AI settings.' });
@@ -103,6 +115,34 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
     setIsSaving(true);
     setSaveMessage(null);
     try {
+      // 1. Always save the user's own Gemini model choice locally (no admin password needed)
+      const savedPersonalModel = isAllowedUserGeminiModel(modelName)
+        ? setUserPreferredModel(modelName)
+        : false;
+
+      const changedServerOnlyFields =
+        activeProvider !== serverProvider || autoClassifyNew !== serverAutoClassifyNew;
+
+      // 2. If server requires admin auth and user has not entered an admin password,
+      // save the personal model preference cleanly without hitting an Unauthorized error.
+      if (adminAuthRequired && !adminKey.trim()) {
+        if (savedPersonalModel) {
+          setSaveMessage({
+            success: true,
+            text: changedServerOnlyFields
+              ? `Your Gemini model is saved as "${modelName}" for your browser & AI Mentor. Server-wide Provider/Auto-classify changes need the admin password.`
+              : `Your Gemini model is saved as "${modelName}". You can switch anytime—no admin password needed.`
+          });
+        } else {
+          setSaveMessage({
+            success: false,
+            text: 'Enter the admin password below to change server-wide settings.'
+          });
+        }
+        return;
+      }
+
+      // 3. Save server-wide defaults when allowed (local dev or valid admin password)
       const res = await fetch('/api/articles/reclassify', {
         method: 'PUT',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }, adminKey),
@@ -117,18 +157,27 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
       const data = await res.json();
       if (res.status === 401) {
         setAdminAuthRequired(true);
+        setSaveMessage({
+          success: savedPersonalModel,
+          text: savedPersonalModel
+            ? `Your personal Gemini model is saved as "${modelName}". To update server-wide defaults too, enter the valid admin password.`
+            : 'Enter the valid admin password below to update server-wide defaults.'
+        });
+        return;
       }
       if (data.success && data.config) {
+        const srvProvider = data.config.provider || 'deterministic-rules';
+        const srvAuto = Boolean(data.config.autoClassifyNew ?? true);
         setHasServerKey(Boolean(data.config.hasGeminiKey));
-        setActiveProvider(data.config.provider || 'deterministic-rules');
+        setActiveProvider(srvProvider);
+        setServerProvider(srvProvider);
+        setAutoClassifyNew(srvAuto);
+        setServerAutoClassifyNew(srvAuto);
         setSaveMessage({ success: true, text: data.message || 'Preferences saved.' });
       } else {
         setSaveMessage({
           success: false,
-          text:
-            res.status === 401
-              ? 'Enter the valid admin password above and click Save Preferences again.'
-              : data.error || 'Failed to save preferences.'
+          text: data.error || 'Failed to save preferences.'
         });
       }
     } catch (err: any) {
@@ -259,12 +308,51 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
 
           {/* Model & Provider Selection */}
           <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Gemini Model (Your Choice):
+                </label>
+                <select
+                  value={modelName}
+                  onChange={(e) => setModelName(e.target.value)}
+                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 font-medium"
+                >
+                  {ALLOWED_GEMINI_MODELS.map(m => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                  {availableModels
+                    .filter(m => !isAllowedUserGeminiModel(m))
+                    .map(m => (
+                      <option key={m} value={m}>{m} (available — admin only)</option>
+                    ))}
+                </select>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Anyone can choose &amp; save their own Gemini model for AI Mentor chat — no admin password required.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Provider Mode{adminAuthRequired ? ' (Server Admin)' : ''}:
+                </label>
+                <select
+                  value={activeProvider}
+                  onChange={(e) => setActiveProvider(e.target.value as 'gemini' | 'deterministic-rules')}
+                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 font-medium"
+                >
+                  <option value="gemini">Gemini AI (Staged Pipeline)</option>
+                  <option value="deterministic-rules">Conservative Deterministic Rules</option>
+                </select>
+              </div>
+            </div>
+
             {adminAuthRequired && (
-              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-2">
+              <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-bold text-amber-950 flex items-center space-x-1.5">
                     <Lock className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Admin Password Required (saved for this tab only)</span>
+                    <span>Admin Password (Optional — only for server-wide settings &amp; batches)</span>
                   </label>
                   {adminKey && (
                     <button
@@ -284,48 +372,8 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
                   autoComplete="off"
                   className="w-full p-2 bg-white border border-amber-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
-                <p className="text-[11px] text-amber-900/80">
-                  Your server has admin protection turned on. Enter the same password set as <code>ADMIN_API_SECRET</code> on the server to save settings, check status, refresh feeds, or run batches.
-                </p>
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Provider Mode:
-                </label>
-                <select
-                  value={activeProvider}
-                  onChange={(e) => setActiveProvider(e.target.value as 'gemini' | 'deterministic-rules')}
-                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 font-medium"
-                >
-                  <option value="gemini">Gemini AI (Staged Pipeline)</option>
-                  <option value="deterministic-rules">Conservative Deterministic Rules</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Gemini Model:
-                </label>
-                <select
-                  value={modelName}
-                  onChange={(e) => setModelName(e.target.value)}
-                  className="w-full p-2 bg-paper-50 border border-paper-300 rounded-lg text-xs text-slate-800 font-medium"
-                >
-                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                  <option value="gemini-flash-latest">gemini-flash-latest</option>
-                  <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
-                  {availableModels
-                    .filter(m => !['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-flash-latest', 'gemini-flash-lite-latest'].includes(m))
-                    .map(m => (
-                      <option key={m} value={m}>{m} (available)</option>
-                    ))}
-                </select>
-              </div>
-            </div>
 
             <div className="flex items-center justify-between pt-1">
               <label className="inline-flex items-center space-x-2 text-xs text-slate-700 cursor-pointer">

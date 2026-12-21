@@ -50,6 +50,7 @@ import { runArticleAIPipeline } from '../src/lib/ai/pipeline';
 import { initializeCuratedSeedData } from '../src/lib/seed-data';
 import { runWithConcurrency } from '../src/lib/ingestion/pipeline';
 import { isStrictlyEnglishText } from '../src/lib/ingestion/adapters/source-adapter';
+import { isAllowedUserGeminiModel, resolveUserChatModel } from '../src/lib/ai/gemini-models';
 
 function withTempDb(fn: (dbPath: string) => void | Promise<void>) {
   return async () => {
@@ -672,4 +673,19 @@ test('Strict English-only policy rejects Hindi/Devanagari articles and model out
   });
   assert.equal(out.outcome, 'excluded');
   assert.equal(out.metadata.tokenUsage.totalTokens, 0);
+});
+
+test('User Gemini model selection enforces strict allowlist and ignores invalid values', () => {
+  assert.equal(isAllowedUserGeminiModel('gemini-2.5-flash'), true);
+  assert.equal(isAllowedUserGeminiModel('gemini-2.5-pro'), true);
+  assert.equal(isAllowedUserGeminiModel('gemini-flash-latest'), true);
+  assert.equal(isAllowedUserGeminiModel('gemini-flash-lite-latest'), true);
+  assert.equal(isAllowedUserGeminiModel('models/gemini-2.5-flash'), true);
+  assert.equal(isAllowedUserGeminiModel('veo-2.0-generate'), false);
+  assert.equal(isAllowedUserGeminiModel('../../etc/passwd'), false);
+
+  assert.equal(resolveUserChatModel('gemini-2.5-pro', 'gemini-2.5-flash'), 'gemini-2.5-pro');
+  assert.equal(resolveUserChatModel('models/gemini-flash-lite-latest', 'gemini-2.5-flash'), 'gemini-flash-lite-latest');
+  assert.equal(resolveUserChatModel('arbitrary-unknown-model', 'gemini-2.5-flash'), 'gemini-2.5-flash');
+  assert.equal(resolveUserChatModel(undefined, 'gemini-2.5-flash'), 'gemini-2.5-flash');
 });

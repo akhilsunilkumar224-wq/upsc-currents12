@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getArticleById } from '@/lib/db';
 import { getClassifierConfig } from '@/lib/classification/settings';
 import { runArticleMentor } from '@/lib/ai/mentor';
+import { resolveUserChatModel } from '@/lib/ai/gemini-models';
 import { checkRateLimit, getClientKey, sanitizeErrorMessage } from '@/lib/ai/security';
 
 export const dynamic = 'force-dynamic';
@@ -56,13 +57,16 @@ export async function POST(
       );
     }
 
-    // Security: always enforce server-configured chat model (ignore client-supplied modelName/apiKey)
+    // Security: never accept client API keys; allow only strictly allowlisted user model selection
+    const serverDefaultModel = config.chatModel || config.fastModel || config.modelName;
+    const selectedModel = resolveUserChatModel(body?.modelName, serverDefaultModel);
+
     const result = await runArticleMentor({
       article,
       userMessage,
       history: body?.history,
       apiKey,
-      modelName: config.chatModel || config.fastModel || config.modelName
+      modelName: selectedModel
     });
 
     if (!result.ok || !result.reply) {
