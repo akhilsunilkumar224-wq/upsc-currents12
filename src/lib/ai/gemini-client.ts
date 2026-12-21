@@ -295,7 +295,7 @@ export async function testGeminiApiKey(
   availableModels: string[];
 }> {
   const cleanKey = apiKey.trim();
-  const normalizedRequested = normalizeModelName(requestedModel || 'gemini-2.5-flash');
+  const normalizedRequested = normalizeModelName(requestedModel || 'gemini-flash-lite-latest');
 
   if (!cleanKey) {
     return {

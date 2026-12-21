@@ -21,7 +21,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
   onReclassified
 }) => {
   const [hasServerKey, setHasServerKey] = useState(false);
-  const [modelName, setModelName] = useState('gemini-2.5-flash');
+  const [modelName, setModelName] = useState('gemini-flash-lite-latest');
   const [autoClassifyNew, setAutoClassifyNew] = useState(true);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [activeProvider, setActiveProvider] = useState<'gemini' | 'deterministic-rules'>('deterministic-rules');
@@ -56,7 +56,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
           const srvAuto = Boolean(data.config.autoClassifyNew ?? true);
           setHasServerKey(Boolean(data.config.hasGeminiKey));
           setAdminAuthRequired(Boolean(data.config.adminAuthRequired));
-          setModelName(savedUserModel || data.config.modelName || 'gemini-2.5-flash');
+          setModelName(savedUserModel || data.config.modelName || 'gemini-flash-lite-latest');
           setAutoClassifyNew(srvAuto);
           setServerAutoClassifyNew(srvAuto);
           setActiveProvider(srvProvider);
