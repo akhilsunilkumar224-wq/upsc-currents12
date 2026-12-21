@@ -194,6 +194,9 @@ export async function callGemini(options: GeminiCallOptions): Promise<GeminiCall
         lastStatus = res.status;
         lastError = errMsg;
         lastKind = classifyHttpError(res.status);
+        if (lastKind === 'bad_request' && /no longer available|not supported|deprecated/i.test(errMsg)) {
+          lastKind = 'model_unavailable';
+        }
 
         // Auth or bad request: never retry, never try other models
         if (lastKind === 'auth' || lastKind === 'bad_request') {

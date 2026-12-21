@@ -677,6 +677,7 @@ test('Strict English-only policy rejects Hindi/Devanagari articles and model out
 
 test('User Gemini model selection enforces strict allowlist and ignores invalid values', () => {
   assert.equal(isAllowedUserGeminiModel('gemini-2.5-flash'), true);
+  assert.equal(isAllowedUserGeminiModel('gemini-3.5-flash-lite'), true);
   assert.equal(isAllowedUserGeminiModel('gemini-2.5-pro'), true);
   assert.equal(isAllowedUserGeminiModel('gemini-flash-latest'), true);
   assert.equal(isAllowedUserGeminiModel('gemini-flash-lite-latest'), true);

@@ -103,10 +103,14 @@ export async function runArticleMentor(params: {
     }
   ];
 
+  const fallbackCandidates = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'].filter(
+    m => m !== params.modelName
+  );
+
   const result = await callGemini({
     apiKey: params.apiKey,
     model: params.modelName,
-    fallbackModels: [],
+    fallbackModels: fallbackCandidates,
     systemInstruction: buildMentorSystemPrompt(params.article),
     contents,
     temperature: 0.3,
