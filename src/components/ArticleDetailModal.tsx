@@ -25,6 +25,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { Article } from '@/lib/types';
+import { getAdminAuthHeaders } from '@/lib/admin-auth-client';
 import { ReportIssueModal } from './ReportIssueModal';
 import { getSubjectBadgeStyle } from './ArticleCard';
 import { ArticleChatDrawer } from './ArticleChatDrawer';
@@ -102,7 +103,10 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
     setIsEnriching(true);
     setEnrichError(null);
     try {
-      const res = await fetch(`/api/articles/${article.id}`, { method: 'POST' });
+      const res = await fetch(`/api/articles/${article.id}`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders()
+      });
       const data = await res.json();
       if (data.success && data.article) {
         onArticleUpdated?.(data.article);
@@ -111,10 +115,12 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
         }
       } else {
         setEnrichError(
-          data.error ||
-          (res.status === 401 || res.status === 503
-            ? 'Admin authorization required or unavailable for manual re-enrichment.'
-            : 'Failed to synthesize with Gemini AI.')
+          res.status === 401
+            ? 'Admin password required. Open AI Settings to enter it, then try again.'
+            : data.error ||
+              (res.status === 503
+                ? 'Admin authorization is unavailable on the server for manual re-enrichment.'
+                : 'Failed to synthesize with Gemini AI.')
         );
       }
     } catch (err: any) {

@@ -11,6 +11,7 @@ import { GeminiSettingsModal } from '@/components/GeminiSettingsModal';
 import { StaleDataBanner } from '@/components/StaleDataBanner';
 import { Article, EditionInfo } from '@/lib/types';
 import { getCurrentIndiaDateString } from '@/lib/date-utils';
+import { getAdminAuthHeaders } from '@/lib/admin-auth-client';
 import { BookOpen, RefreshCw, AlertCircle, BookmarkX, Sparkles } from 'lucide-react';
 
 export default function HomePage() {
@@ -115,8 +116,15 @@ export default function HomePage() {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      const res = await fetch('/api/ingest', { method: 'POST' });
-      const data = await res.json();
+      const res = await fetch('/api/ingest', {
+        method: 'POST',
+        headers: getAdminAuthHeaders()
+      });
+      if (res.status === 401) {
+        setFetchError('Admin password required to refresh feeds. Open AI Settings to enter it.');
+        return;
+      }
+      await res.json().catch(() => null);
       await fetchEditionsList();
       await fetchArticlesData();
     } catch (err) {

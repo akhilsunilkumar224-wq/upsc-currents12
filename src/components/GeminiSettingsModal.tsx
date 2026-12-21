@@ -1,7 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, CheckCircle2, AlertCircle, RefreshCw, Shield, Cpu } from 'lucide-react';
+import { X, Sparkles, CheckCircle2, AlertCircle, RefreshCw, Shield, Cpu, Lock } from 'lucide-react';
+import {
+  clearStoredAdminKey,
+  getAdminAuthHeaders,
+  getStoredAdminKey,
+  setStoredAdminKey
+} from '@/lib/admin-auth-client';
 
 interface GeminiSettingsModalProps {
   onClose: () => void;
@@ -28,13 +34,18 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
   const [dryRun, setDryRun] = useState(true);
   const [reclassifyResult, setReclassifyResult] = useState<string | null>(null);
 
+  const [adminAuthRequired, setAdminAuthRequired] = useState(false);
+  const [adminKey, setAdminKey] = useState('');
+
   useEffect(() => {
+    setAdminKey(getStoredAdminKey());
     async function loadConfig() {
       try {
         const res = await fetch('/api/articles/reclassify');
         const data = await res.json();
         if (data.success && data.config) {
           setHasServerKey(Boolean(data.config.hasGeminiKey));
+          setAdminAuthRequired(Boolean(data.config.adminAuthRequired));
           setModelName(data.config.modelName || 'gemini-2.5-flash');
           setAutoClassifyNew(Boolean(data.config.autoClassifyNew ?? true));
           setActiveProvider(data.config.provider || 'deterministic-rules');
@@ -46,6 +57,16 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
     loadConfig();
   }, []);
 
+  const handleAdminKeyChange = (value: string) => {
+    setAdminKey(value);
+    setStoredAdminKey(value);
+  };
+
+  const handleClearAdminKey = () => {
+    setAdminKey('');
+    clearStoredAdminKey();
+  };
+
   const handleTestServerConnection = async () => {
     setIsTesting(true);
     setTestResult(null);
@@ -53,13 +74,16 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
     try {
       const res = await fetch('/api/articles/reclassify', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }, adminKey),
         body: JSON.stringify({
           testKeyOnly: true,
           modelName
         })
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setAdminAuthRequired(true);
+      }
       if (data.success) {
         setTestResult({ success: true, message: data.message || 'Server Gemini connection verified.' });
       } else {
@@ -81,7 +105,7 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
     try {
       const res = await fetch('/api/articles/reclassify', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }, adminKey),
         body: JSON.stringify({
           provider: activeProvider,
           modelName,
@@ -91,12 +115,21 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
         })
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setAdminAuthRequired(true);
+      }
       if (data.success && data.config) {
         setHasServerKey(Boolean(data.config.hasGeminiKey));
         setActiveProvider(data.config.provider || 'deterministic-rules');
         setSaveMessage({ success: true, text: data.message || 'Preferences saved.' });
       } else {
-        setSaveMessage({ success: false, text: data.error || 'Failed to save preferences.' });
+        setSaveMessage({
+          success: false,
+          text:
+            res.status === 401
+              ? 'Enter the valid admin password above and click Save Preferences again.'
+              : data.error || 'Failed to save preferences.'
+        });
       }
     } catch (err: any) {
       setSaveMessage({ success: false, text: err?.message || 'Network error saving preferences.' });
@@ -111,18 +144,25 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
     try {
       const res = await fetch('/api/articles/reclassify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }, adminKey),
         body: JSON.stringify({
           dryRun,
           batchSize: 10
         })
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setAdminAuthRequired(true);
+      }
       if (data.success) {
         setReclassifyResult(data.message || 'Batch complete.');
         if (!dryRun) onReclassified();
       } else {
-        setReclassifyResult(`Error: ${data.error || 'Re-classification failed.'}`);
+        setReclassifyResult(
+          res.status === 401
+            ? 'Error: Enter the valid admin password above before running a batch.'
+            : `Error: ${data.error || 'Re-classification failed.'}`
+        );
       }
     } catch (err: any) {
       setReclassifyResult(`Error: ${err?.message || 'Network error.'}`);
@@ -219,6 +259,37 @@ export const GeminiSettingsModal: React.FC<GeminiSettingsModalProps> = ({
 
           {/* Model & Provider Selection */}
           <div className="space-y-3">
+            {adminAuthRequired && (
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold text-amber-950 flex items-center space-x-1.5">
+                    <Lock className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Admin Password Required (saved for this tab only)</span>
+                  </label>
+                  {adminKey && (
+                    <button
+                      type="button"
+                      onClick={handleClearAdminKey}
+                      className="text-[11px] font-semibold text-amber-800 hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={adminKey}
+                  onChange={(e) => handleAdminKeyChange(e.target.value)}
+                  placeholder="Enter server ADMIN_API_SECRET"
+                  autoComplete="off"
+                  className="w-full p-2 bg-white border border-amber-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                />
+                <p className="text-[11px] text-amber-900/80">
+                  Your server has admin protection turned on. Enter the same password set as <code>ADMIN_API_SECRET</code> on the server to save settings, check status, refresh feeds, or run batches.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">

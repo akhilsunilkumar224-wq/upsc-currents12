@@ -20,6 +20,7 @@ export interface ClassifierConfig {
 export interface PublicClassifierConfig {
   provider: 'gemini' | 'deterministic-rules';
   hasGeminiKey: boolean;
+  adminAuthRequired: boolean;
   modelName: string;
   fastModel: string;
   synthesisModel: string;
@@ -120,6 +121,7 @@ export function getPublicClassifierConfig(): PublicClassifierConfig {
   return {
     provider: cfg.provider,
     hasGeminiKey: cfg.keyConfigured,
+    adminAuthRequired: Boolean((process.env.ADMIN_API_SECRET || '').trim()),
     modelName: cfg.modelName,
     fastModel: cfg.fastModel,
     synthesisModel: cfg.synthesisModel,
