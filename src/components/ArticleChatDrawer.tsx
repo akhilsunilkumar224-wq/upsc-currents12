@@ -25,6 +25,140 @@ interface Message {
   timestamp: string;
 }
 
+function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[] {
+  const parts: React.ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(
+        <strong key={`${keyPrefix}-b-${idx++}`} className="font-semibold text-navy-950">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code
+          key={`${keyPrefix}-c-${idx++}`}
+          className="px-1 py-0.5 rounded bg-paper-100 text-teal-900 font-mono text-[11px]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(
+        <em key={`${keyPrefix}-i-${idx++}`} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
+function renderMentorMarkdown(text: string): React.ReactNode {
+  const lines = text.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const line = rawLine.trim();
+
+    if (!line) {
+      i++;
+      continue;
+    }
+
+    if (/^-{3,}$/.test(line)) {
+      blocks.push(<hr key={`hr-${i}`} className="my-2 border-paper-200" />);
+      i++;
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const content = headingMatch[2];
+      blocks.push(
+        <div
+          key={`h-${i}`}
+          className={
+            level <= 2
+              ? 'font-bold text-navy-950 text-[13px] pt-1 font-serif'
+              : 'font-bold text-teal-900 text-xs pt-0.5'
+          }
+        >
+          {renderInlineMarkdown(content, `h-${i}`)}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    if (/^(\*|-|•)\s+/.test(line)) {
+      const items: React.ReactNode[] = [];
+      const start = i;
+      while (i < lines.length && /^(\*|-|•)\s+/.test(lines[i].trim())) {
+        const itemText = lines[i].trim().replace(/^(\*|-|•)\s+/, '');
+        items.push(
+          <li key={`ul-${i}`} className="leading-relaxed">
+            {renderInlineMarkdown(itemText, `ul-${i}`)}
+          </li>
+        );
+        i++;
+      }
+      blocks.push(
+        <ul key={`ul-group-${start}`} className="list-disc pl-4 space-y-1">
+          {items}
+        </ul>
+      );
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      const items: React.ReactNode[] = [];
+      const start = i;
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const itemText = lines[i].trim().replace(/^\d+\.\s+/, '');
+        items.push(
+          <li key={`ol-${i}`} className="leading-relaxed">
+            {renderInlineMarkdown(itemText, `ol-${i}`)}
+          </li>
+        );
+        i++;
+      }
+      blocks.push(
+        <ol key={`ol-group-${start}`} className="list-decimal pl-4 space-y-1">
+          {items}
+        </ol>
+      );
+      continue;
+    }
+
+    blocks.push(
+      <p key={`p-${i}`} className="leading-relaxed">
+        {renderInlineMarkdown(line, `p-${i}`)}
+      </p>
+    );
+    i++;
+  }
+
+  return <div className="space-y-2">{blocks}</div>;
+}
+
 interface ArticleChatDrawerProps {
   article: Article;
   isOpen: boolean;
@@ -243,7 +377,11 @@ export const ArticleChatDrawer: React.FC<ArticleChatDrawerProps> = ({
                   : 'bg-white border border-paper-200 text-navy-950 rounded-bl-xs'
               }`}
             >
-              <div className="whitespace-pre-wrap">{m.text}</div>
+              {m.role === 'model' ? (
+                renderMentorMarkdown(m.text)
+              ) : (
+                <div className="whitespace-pre-wrap">{m.text}</div>
+              )}
             </div>
             <span className="text-[10px] text-slate-400 mt-1 px-1">
               {m.timestamp}
